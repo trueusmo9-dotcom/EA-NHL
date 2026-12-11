@@ -113,3 +113,28 @@ tr.cut td { border-bottom: 3px solid var(--red) }
 .sr.won { font-weight: 700 }
 .sr.lost { opacity: .55 }
 .sg { display: block; padding: 6px 12px; font-size: 14px }
+
+/* ---------- calendar ---------- */
+.mon { font-family: var(--head); font-size: 24px; min-width: 9ch; text-align: center }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px }
+.dow { font-family: var(--head); font-weight: 700; color: var(--muted); text-align: center; padding: 4px 0 }
+.cd { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: 6px 8px; background: var(--panel); border: 2px solid transparent; border-radius: 6px; color: var(--ink); text-align: left; font-size: 14px; line-height: 1.25 }
+.cd:hover:not(:disabled) { border-color: var(--line) }
+.cd.sel { border-color: var(--blue) }
+.cd.today { border-color: var(--red) }
+.cd.off { opacity: .35; cursor: default }
+.cd .dn { font-family: var(--head); font-weight: 700; color: var(--muted) }
+.cd .opp { font-weight: 700; font-family: var(--head); font-size: 17px }
+.cd .res { font-family: var(--head); font-weight: 700; font-size: 15px; padding: 0 5px; border-radius: 4px; background: var(--line) }
+.cd .res.W { background: var(--win); color: var(--bg) }
+.cd .res.L { background: var(--red); color: #fff }
+.cd .po { font-size: 11px; font-weight: 700; color: var(--red) }
+.cd .cnt { color: var(--muted) }
+@media (max-width: 600px) {
+  .cal { gap: 2px }
+  .cd { min-height: 64px; padding: 3px; font-size: 11px }
+  .cd .opp { font-size: 13px }
+  .cd .res { font-size: 12px; padding: 0 3px }
+  .cd .note, .cd .po { display: none }
+  .dow { font-size: 13px }
+}

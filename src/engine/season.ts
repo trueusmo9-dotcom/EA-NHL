@@ -125,9 +125,18 @@ export function buildSchedule(teams: Team[], rng: Rng): ScheduledGame[] {
 
 /** Calendar label for a season day. Day 0 is the second Tuesday of October. */
 export function dayDate(season: Season, day: number): string {
+  return dayToDate(season, day).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+}
+
+/** Local calendar date of a season day (day 0 = October 7). */
+export function dayToDate(season: Season, day: number): Date {
+  return new Date(season.year - 1, 9, 7 + day);
+}
+
+/** Season day index of a calendar date (may be negative or past the season). */
+export function dateToDay(season: Season, d: Date): number {
   const start = new Date(season.year - 1, 9, 7);
-  const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + day);
-  return d.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - start.getTime()) / 86400000);
 }
 
 // ----------------------------------------------------------------- game prep

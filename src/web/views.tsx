@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  dayDate, overall, playerStats, playoffSeeds, ROUND_NAMES,
+  dateToDay, dayDate, dayToDate, overall, playerStats, playoffSeeds, ROUND_NAMES,
   type Series, type StandingRow, type StoredGame, type TeamBox,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
@@ -294,62 +294,107 @@ export function Standings({ ctx }: { ctx: Ctx }) {
 
 export function Schedule({ ctx }: { ctx: Ctx }) {
   const { season, teams } = ctx;
-  const lastDay = Math.max(season.dayCount, season.currentDay) - 1;
-  const [day, setDay] = useState(Math.max(0, Math.min(lastDay, season.currentDay - 1)));
-  const [mine, setMine] = useState(false);
   const uid = season.userTeamId;
+  const lastDay = Math.max(season.dayCount, season.currentDay) - 1;
+  const focus = Math.max(0, Math.min(lastDay, season.currentDay - 1));
+  const [mode, setMode] = useState<"mine" | "league">(() => (sessionGet("calMode") === "league" ? "league" : "mine"));
+  const [sel, setSel] = useState(focus);
+  const first = dayToDate(season, 0), end = dayToDate(season, lastDay);
+  const months: [number, number][] = [];
+  for (let y = first.getFullYear(), m = first.getMonth(); y < end.getFullYear() || (y === end.getFullYear() && m <= end.getMonth()); m === 11 ? (y++, m = 0) : m++) months.push([y, m]);
+  const focusDate = dayToDate(season, sel);
+  const [mi, setMi] = useState(() => Math.max(0, months.findIndex(([y, m]) => y === focusDate.getFullYear() && m === focusDate.getMonth())));
+  const [year, month] = months[Math.min(mi, months.length - 1)]!;
+  const setModeSaved = (v: "mine" | "league") => { setMode(v); sessionSet("calMode", v); };
 
-  if (mine) {
-    const playoffGames = Object.values(season.results).filter((g) => g.playoff && (g.home.teamId === uid || g.away.teamId === uid));
-    const games = [
-      ...season.schedule.filter((g) => g.home === uid || g.away === uid),
-      ...playoffGames.map((g) => ({ id: g.id, day: g.day, home: g.home.teamId, away: g.away.teamId })),
-    ].sort((a, b) => a.day - b.day);
+  // every game, scheduled or played, indexed by day
+  type G = { id: string; day: number; home: string; away: string };
+  const byDay = useMemo(() => {
+    const m = new Map<number, G[]>();
+    const add = (g: G) => (m.get(g.day) ?? m.set(g.day, []).get(g.day)!).push(g);
+    season.schedule.forEach(add);
+    Object.values(season.results).filter((r) => r.playoff).forEach((r) => add({ id: r.id, day: r.day, home: r.home.teamId, away: r.away.teamId }));
+    return m;
+  }, [season, season.currentDay]);
+
+  // calendar grid: leading blanks, then each date of the month
+  const startDow = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: (number | null)[] = [...Array(startDow).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  const monthName = new Date(year, month, 1).toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+
+  const cell = (date: number) => {
+    const day = dateToDay(season, new Date(year, month, date));
+    const games = byDay.get(day) ?? [];
+    const isToday = day === season.currentDay && season.phase !== "done";
+    const cls = ["cd", isToday ? "today" : "", day === sel ? "sel" : "", day < 0 || day > lastDay ? "off" : ""].join(" ");
+    let body: ReactNode = null;
+    if (mode === "mine") {
+      const g = games.find((x) => x.home === uid || x.away === uid);
+      if (g) {
+        const r = season.results[g.id];
+        const opp = teams.get(g.home === uid ? g.away : g.home)!;
+        const x = r ? resultFor(r, uid) : null;
+        body = (
+          <>
+            <span className="opp">{g.home === uid ? "vs" : "@"} {opp.abbrev}</span>
+            {x ? <span className={`res ${x.res}`}>{x.res === "O" ? "OTL" : x.res} {x.me.goals}-{x.opp.goals}{r!.decidedIn !== "REG" ? <small> {r!.decidedIn}</small> : null}</span>
+               : <span className="note">{g.home === uid ? "Home" : "Away"}</span>}
+            {r?.playoff && <span className="po">Playoffs</span>}
+          </>
+        );
+      }
+    } else if (games.length) {
+      const played = games.filter((g) => season.results[g.id]).length;
+      body = <span className="cnt">{played ? `${played}/${games.length} played` : `${games.length} game${games.length === 1 ? "" : "s"}`}</span>;
+    }
+    const clickable = day >= 0 && day <= lastDay;
+    const mine = mode === "mine" ? games.find((x) => x.home === uid || x.away === uid) : undefined;
+    const onClick = () => {
+      if (!clickable) return;
+      if (mine && season.results[mine.id]) ctx.go(`game-${mine.id}`);
+      else setSel(day);
+    };
     return (
-      <>
-        <h2>{teams.get(uid)!.name} schedule</h2>
-        <div className="bar seg"><button onClick={() => setMine(false)}>By day</button><button className="on">My team</button></div>
-        <table>
-          <thead><tr><th className="l">Date</th><th className="l">Opponent</th><th className="l">Result</th></tr></thead>
-          <tbody>{games.map((g) => {
-            const r = season.results[g.id];
-            const home = g.home === uid;
-            const opp = teams.get(home ? g.away : g.home)!;
-            let res: ReactNode = <span className="note">—</span>;
-            if (r) {
-              const x = resultFor(r, uid);
-              res = <span className={`chip ${x.res}`}>{x.res === "O" ? "OTL" : x.res} {x.me.goals}-{x.opp.goals}{r.decidedIn !== "REG" ? ` ${r.decidedIn}` : ""}</span>;
-            }
-            return (
-              <tr key={g.id} className={r ? "click" : ""} onClick={r ? () => ctx.go(`game-${g.id}`) : undefined}>
-                <td className="l">{dayDate(season, g.day)}{r?.playoff ? " · Playoffs" : ""}</td><td className="l">{home ? "vs" : "@"} {opp.name}</td><td className="l">{res}</td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
-      </>
+      <button key={date} className={cls} onClick={onClick} disabled={!clickable} aria-label={dayDate(season, Math.max(0, day))}>
+        <span className="dn">{date}</span>{body}
+      </button>
     );
-  }
+  };
 
-  const games = day < season.dayCount
-    ? season.schedule.filter((g) => g.day === day)
-    : Object.values(season.results).filter((g) => g.day === day).map((g) => ({ id: g.id, day: g.day, home: g.home.teamId, away: g.away.teamId }));
+  const selGames = byDay.get(sel) ?? [];
+  const record = ctx.table.find((r) => r.team.id === uid)!;
+
   return (
     <>
       <h2>Schedule</h2>
       <div className="bar">
-        <span className="seg"><button className="on">By day</button> <button onClick={() => setMine(true)}>My team</button></span>
-        <button onClick={() => setDay(Math.max(0, day - 1))} disabled={day === 0} aria-label="Previous day">‹</button>
-        <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Day">
-          {Array.from({ length: lastDay + 1 }, (_, i) => (
-            <option key={i} value={i}>{dayDate(season, i)}{i >= season.dayCount ? " · Playoffs" : ""}{i === season.currentDay ? " (next)" : ""}</option>
-          ))}
-        </select>
-        <button onClick={() => setDay(Math.min(lastDay, day + 1))} disabled={day === lastDay} aria-label="Next day">›</button>
+        <span className="seg">
+          <button className={mode === "mine" ? "on" : ""} onClick={() => setModeSaved("mine")}>{teams.get(uid)!.abbrev} games</button>{" "}
+          <button className={mode === "league" ? "on" : ""} onClick={() => setModeSaved("league")}>Whole league</button>
+        </span>
+        <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
+          <button onClick={() => setMi(Math.max(0, mi - 1))} disabled={mi === 0} aria-label="Previous month">‹</button>
+          <b className="mon">{monthName}</b>
+          <button onClick={() => setMi(Math.min(months.length - 1, mi + 1))} disabled={mi >= months.length - 1} aria-label="Next month">›</button>
+        </span>
       </div>
-      {!games.length && <p className="note">No games on this day.</p>}
+      <div className="cal">
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <span key={d} className="dow">{d}</span>)}
+        {cells.map((c, i) => (c === null ? <span key={`b${i}`} /> : cell(c)))}
+      </div>
+      <p className="note">
+        {mode === "mine"
+          ? `Record ${record.w}-${record.l}-${record.otl}. Click a played game for its box score, or any day to see the league's games below. Today is outlined in red.`
+          : "Click a day to see its games. Today is outlined in red."}
+        {season.phase === "playoffs" ? " Playoff games appear as they're scheduled each day." : ""}
+      </p>
+
+      <h3 style={{ marginTop: 20 }}>{dayDate(season, sel)}{sel >= season.dayCount ? " · Playoffs" : ""}</h3>
+      {!selGames.length && <p className="note">No games on this day.</p>}
       <div className="grid">
-        {games.map((g) => {
+        {selGames.map((g) => {
           const r = season.results[g.id];
           const a = teams.get(g.away)!, h = teams.get(g.home)!;
           const you = g.home === uid || g.away === uid;
