@@ -2,7 +2,7 @@
 
 A hockey management sim in the spirit of Football Manager / Hockey Legacy Manager, built as a web app.
 
-**Current stage:** v0.1, a bare-bones, ratings-driven game engine with a calibration harness. There's no UI yet.
+**Current stage:** v0.2, a ratings-driven game engine plus a basic web interface: pick a team, sim the season day by day, and browse standings, schedule, box scores, rosters and league leaders.
 
 ## Quick start
 
@@ -11,6 +11,8 @@ npm install
 npm run sim:game -- 12345     # one game with box score (the number is the seed)
 npm run sim:season -- 10      # 10 full seasons + calibration report vs NHL averages
 npm run typecheck
+npm run dev                   # web app at http://localhost:5173
+npm run build                 # builds the whole app into one file: dist/index.html
 ```
 
 ## Layout
@@ -23,6 +25,8 @@ src/engine/        pure TypeScript, no Node/browser deps (runs in the web app as
   gameSim.ts       the game simulation
   generate.ts      random fictional league + auto lineups
   rng.ts           seedable RNG (any game is replayable from its seed)
+  season.ts        schedule (82 games/team), sim-a-day, standings, player stat totals
+src/web/           React web interface (Home, Standings, Schedule, Box score, Roster, Leaders)
 src/cli/           command-line tools for testing and calibration
 ```
 
@@ -58,5 +62,7 @@ Ratings run 1–99, with 50 = an average NHL regular.
 - Starting goalie plays every game (no backup starts or goalie fatigue across games)
 - No faceoffs, zone starts, or shot types/locations (xG model) yet
 - Line matching, coaching tactics, and the 2nd PP/PK units aren't modelled yet
-- No injuries, player development, or season persistence yet
+- No playoffs, injuries, player development, or multi-season careers yet
+- Lines are auto-set; there's no line editor yet
+- The web app saves the season in the browser (localStorage)
 - Fictional generated league only; no roster editor or database yet

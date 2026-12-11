@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0a121c);
+  --panel: light-dark(#f3f6f9, #111d2a);
+  --line: light-dark(#dde4ec, #22324a);
+  --ink: light-dark(#0b1b2b, #e8eef5);
+  --muted: light-dark(#5a6b7d, #93a4b8);
+  --blue: light-dark(#0b3d91, #1f4fa8);
+  --blue-ink: #ffffff;
+  --red: light-dark(#c8102e, #ff4d5e);
+  --win: light-dark(#0b6e3a, #4ccf86);
+  --you: light-dark(#fff4d6, #2a2410);
+  --head: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Barlow", system-ui, sans-serif; overflow-x: clip }
+h1, h2, h3 { font-family: var(--head); line-height: 1.05; margin: 0 }
+h2 { font-size: clamp(26px, 4vw, 36px); margin-bottom: 12px }
+h3 { font-size: 22px; margin-bottom: 8px }
+button, select { font: inherit; font-size: 16px; min-height: 44px; border-radius: 6px; cursor: pointer }
+button:focus-visible, select:focus-visible, a:focus-visible, th:focus-visible { outline: 3px solid var(--red); outline-offset: 2px }
+a { color: inherit }
+.scroll { overflow-x: auto }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+
+/* ---------- top bar ---------- */
+.top { background: var(--blue); color: var(--blue-ink); border-bottom: 6px solid var(--red) }
+.top .in { max-width: 1240px; margin: 0 auto; padding: 14px 16px 0; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center }
+.brand { font-family: var(--head); font-size: 34px; font-weight: 800; letter-spacing: .5px }
+.brand small { font-size: 18px; font-weight: 600; opacity: .8; margin-left: 10px }
+.sim { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.sim button { background: #fff; color: #0b3d91; border: 0; padding: 0 16px; font-weight: 600 }
+.sim button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.5) }
+.sim button:disabled { opacity: .45; cursor: default }
+.day { font-family: var(--head); font-size: 20px; font-weight: 600 }
+nav { width: 100%; display: flex; gap: 4px; overflow-x: auto }
+nav a { flex: none; padding: 10px 16px; text-decoration: none; font-family: var(--head); font-size: 20px; font-weight: 600; border-radius: 6px 6px 0 0; opacity: .8 }
+nav a.on { background: var(--bg); color: var(--ink); opacity: 1 }
+
+main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px }
+.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)) }
+.card { background: var(--panel); border-radius: 10px; padding: 18px }
+.note { color: var(--muted); font-size: 14px }
+.banner { background: var(--red); color: #fff; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-weight: 600 }
+
+/* ---------- tables ---------- */
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap }
+th { font-family: var(--head); font-size: 16px; font-weight: 700; color: var(--muted); position: sticky; top: 0; background: var(--bg) }
+.card th { background: var(--panel) }
+th[data-sort] { cursor: pointer; user-select: none }
+th.sorted { color: var(--red) }
+td.l, th.l { text-align: left }
+tr.you td { background: var(--you) }
+tr.click { cursor: pointer }
+tr.click:hover td { background: color-mix(in srgb, var(--blue) 10%, transparent) }
+.pts { font-weight: 700 }
+@media (max-width: 600px) { table { font-size: 14px } th, td { padding: 6px 5px } }
+
+/* ---------- hero ---------- */
+.hero { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); margin-bottom: 20px }
+@media (max-width: 800px) { .hero { grid-template-columns: minmax(0, 1fr) } }
+.rec { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; margin: 10px 0 16px }
+.big { font-family: var(--head); font-size: clamp(52px, 9vw, 84px); font-weight: 800; line-height: 1 }
+.lbl { color: var(--muted); font-size: 14px }
+.match { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; text-align: center }
+.match .tm { font-family: var(--head); font-size: 24px; font-weight: 700 }
+.match .sc { font-family: var(--head); font-size: 56px; font-weight: 800; line-height: 1 }
+.form { display: flex; gap: 6px; flex-wrap: wrap }
+.chip { font-family: var(--head); font-weight: 700; font-size: 16px; padding: 4px 10px; border-radius: 5px; background: var(--line); text-decoration: none }
+.chip.W { background: var(--win); color: var(--bg) }
+.chip.L { background: var(--red); color: #fff }
+
+/* ---------- box score ---------- */
+.score { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 24px; background: var(--blue); color: #fff; border-radius: 10px; margin-bottom: 20px; text-align: center }
+.score .n { font-family: var(--head); font-size: clamp(56px, 12vw, 96px); font-weight: 800; line-height: 1 }
+.score .t { font-family: var(--head); font-size: clamp(20px, 3.5vw, 30px); font-weight: 700 }
+.ev { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.ev .tm { color: var(--muted); font-variant-numeric: tabular-nums }
+.ev.goal b { color: var(--red) }
+.rating { display: inline-block; min-width: 34px; text-align: center; padding: 1px 4px; border-radius: 4px; font-weight: 600 }
+.lines { display: grid; gap: 8px }
+.lines div { display: grid; grid-template-columns: 70px repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 15px }
+.lines span:first-child { font-family: var(--head); font-weight: 700; color: var(--muted) }
+
+/* ---------- controls / dialog ---------- */
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px }
+.bar select, .bar button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 0 12px }
+.seg button.on { background: var(--blue); color: #fff; border-color: var(--blue) }
+.dlg { position: fixed; inset: 0; background: rgba(5, 12, 22, .6); display: grid; place-items: center; padding: 16px; z-index: 10 }
+.dlg .card { background: var(--bg); max-width: 520px; width: 100%; max-height: 90vh; overflow: auto }
+.teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 }
+.teams button { background: var(--panel); color: var(--ink); border: 2px solid transparent; text-align: left; padding: 8px 10px }
+.teams button.on { border-color: var(--red) }
+.teams b { font-family: var(--head); font-size: 20px; display: block }
+.go { background: var(--red); color: #fff; border: 0; padding: 0 20px; font-weight: 700 }
