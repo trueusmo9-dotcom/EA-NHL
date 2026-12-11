@@ -96,3 +96,20 @@ tr.click:hover td { background: color-mix(in srgb, var(--blue) 10%, transparent)
 .teams button.on { border-color: var(--red) }
 .teams b { font-family: var(--head); font-size: 20px; display: block }
 .go { background: var(--red); color: #fff; border: 0; padding: 0 20px; font-weight: 700 }
+
+/* ---------- standings cutline, tags ---------- */
+tr.cut td { border-bottom: 3px solid var(--red) }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--line); margin-left: 4px; vertical-align: 1px }
+.tag.bad { background: var(--red); color: #fff }
+
+/* ---------- playoff bracket ---------- */
+.bracket { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 16px; overflow-x: auto; padding-bottom: 8px }
+.bracket > div { display: flex; flex-direction: column; gap: 10px; justify-content: space-around }
+.series { background: var(--panel); border-radius: 8px; padding: 4px }
+.sbtn { display: block; width: 100%; background: none; border: 0; color: var(--ink); text-align: left; padding: 8px }
+.sr { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 0 }
+.sr .sd { font-family: var(--head); font-weight: 700; color: var(--muted) }
+.sr b { font-family: var(--head); font-size: 22px }
+.sr.won { font-weight: 700 }
+.sr.lost { opacity: .55 }
+.sg { display: block; padding: 6px 12px; font-size: 14px }

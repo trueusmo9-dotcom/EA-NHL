@@ -2,7 +2,7 @@
 
 A hockey management sim in the spirit of Football Manager / Hockey Legacy Manager, built as a web app.
 
-**Current stage:** v0.2, a ratings-driven game engine plus a basic web interface: pick a team, sim the season day by day, and browse standings, schedule, box scores, rosters and league leaders.
+**Current stage:** v0.3, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface.
 
 ## Quick start
 
@@ -43,26 +43,25 @@ Regular-season OT is 5 minutes of 3-on-3, followed by a shootout. In playoff mod
 
 Ratings run 1–99, with 50 = an average NHL regular.
 
-## Calibration (10 seasons, ~6,500 games)
+## Calibration (6 seasons, ~7,900 regular-season games)
 
 | Metric (per team/game) | Sim | NHL target |
 |---|---|---|
-| Goals | 3.04 | 3.0 – 3.2 |
-| Shots on goal | 30.4 | 28 – 31 |
-| Shooting % | 10.0% | 9.5 – 10.5% |
-| Save % | .900 | .897 – .905 |
-| PP opportunities | 2.90 | 2.8 – 3.2 |
-| PP % | 19.7% | 20 – 22% |
-| Games past regulation | 17.6% | 21 – 24% |
-| Home win % | 52.5% | 53 – 55% |
+| Goals | 3.14 | 3.0 – 3.2 |
+| Shots on goal | 30.5 | 28 – 31 |
+| Shooting % | 10.3% | 9.5 – 10.5% |
+| Save % | .897 | .897 – .905 |
+| PP opportunities | 2.91 | 2.8 – 3.2 |
+| PP % | 19.8% | 20 – 22% |
+| Games past regulation | 23.3% | 21 – 24% |
+| Home win % | 53.3% | 53 – 55% |
+| Backup goalie starts / team / season | 24.4 | 18 – 28 |
 
-## Known gaps / next refinements
+## Known gaps / next steps (toward HLM-style depth)
 
-- Too few games reach OT: regulation scoring is a little too "decisive" (late-game tying pressure, parity)
-- Starting goalie plays every game (no backup starts or goalie fatigue across games)
-- No faceoffs, zone starts, or shot types/locations (xG model) yet
-- Line matching, coaching tactics, and the 2nd PP/PK units aren't modelled yet
-- No playoffs, injuries, player development, or multi-season careers yet
-- Lines are auto-set; there's no line editor yet
-- The web app saves the season in the browser (localStorage)
-- Fictional generated league only; no roster editor or database yet
+- Line editor, tactics, and PP/PK unit control for your team
+- Contracts, salary cap, trades with AI GMs, free agency
+- Multi-season careers: aging, development/potential, draft and prospects, retirements, awards, history
+- Coaching staff and scouting
+- Engine depth: faceoffs, zone starts, shot types/locations, line matching
+- Browser save is near the localStorage limit for one season; multi-season saves will need IndexedDB

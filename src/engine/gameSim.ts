@@ -314,11 +314,12 @@ export class GameSim {
     if (overtime && !this.playoff) rate *= T.otAttemptMultiplier;
 
     // score effects: trailing teams push in the 3rd, leading teams sit back
-    if (this.period === 3) {
+    // (half strength in the 2nd, growing through the 3rd as the clock runs down)
+    if (!overtime && this.period >= 2) {
+      const urgency = this.period === 2 ? 0.5 : 1 + (1 - remaining / T.periodSeconds);
       const diff = clamp(def.box.goals - att.box.goals, -2, 2);
-      rate *= diff > 0 ? 1 + T.scoreEffectPerGoal * diff : 1 + 0.5 * T.scoreEffectPerGoal * diff;
+      rate *= diff > 0 ? 1 + T.scoreEffectPerGoal * urgency * diff : 1 + 0.5 * T.scoreEffectPerGoal * urgency * diff;
     }
-    void remaining;
     return clamp(rate, 0, 0.6);
   }
 

@@ -1,5 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { overall, type StoredGame, type TeamBox } from "../engine/index.js";
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  dayDate, overall, playerStats, playoffSeeds, ROUND_NAMES,
+  type Series, type StandingRow, type StoredGame, type TeamBox,
+} from "../engine/index.js";
 import type { Ctx } from "./App";
 
 // ------------------------------------------------------------------ helpers
@@ -19,7 +22,7 @@ interface Col<T> { key: string; label: string; get: (r: T) => number | string; s
 /** Table with click-to-sort column headers. */
 function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
   rows: T[]; cols: Col<T>[]; initial?: string; rowKey: (r: T) => string;
-  rowClass?: (r: T) => string; onRow?: (r: T) => void; limit?: number;
+  rowClass?: (r: T, i: number) => string; onRow?: (r: T) => void; limit?: number;
 }) {
   const [sort, setSort] = useState(initial ?? "");
   const col = cols.find((c) => c.key === sort);
@@ -36,8 +39,8 @@ function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
           <th key={c.key} className={(c.l ? "l " : "") + (c.key === sort ? "sorted" : "")} data-sort tabIndex={0}
               onClick={() => setSort(c.key)} onKeyDown={(e) => e.key === "Enter" && setSort(c.key)}>{c.label}</th>
         ))}</tr></thead>
-        <tbody>{sorted.slice(0, limit ?? sorted.length).map((r) => (
-          <tr key={rowKey(r)} className={(rowClass?.(r) ?? "") + (onRow ? " click" : "")} onClick={onRow ? () => onRow(r) : undefined}>
+        <tbody>{sorted.slice(0, limit ?? sorted.length).map((r, i) => (
+          <tr key={rowKey(r)} className={(rowClass?.(r, i) ?? "") + (onRow ? " click" : "")} onClick={onRow ? () => onRow(r) : undefined}>
             {cols.map((c) => <td key={c.key} className={c.l ? "l" : ""}>{c.show ? c.show(r) : c.get(r)}</td>)}
           </tr>
         ))}</tbody>
@@ -49,8 +52,42 @@ function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
 function resultFor(g: StoredGame, teamId: string) {
   const me = g.home.teamId === teamId ? g.home : g.away;
   const opp = me === g.home ? g.away : g.home;
-  const res = g.winner === teamId ? "W" : g.decidedIn === "REG" ? "L" : "O";
+  const res = g.winner === teamId ? "W" : g.decidedIn === "REG" || g.playoff ? "L" : "O";
   return { me, opp, res, home: me === g.home };
+}
+
+function sessionSet(k: string, v: string) {
+  try { sessionStorage.setItem(k, v); } catch { /* storage unavailable */ }
+}
+function sessionGet(k: string) {
+  try { return sessionStorage.getItem(k); } catch { return null; }
+}
+
+function seriesStatus(ctx: Ctx, s: Series) {
+  const ab = (id: string) => ctx.teams.get(id)!.abbrev;
+  const hw = s.highWins, lw = s.lowWins;
+  if (s.winner) return `${ab(s.winner)} wins ${Math.max(hw, lw)}-${Math.min(hw, lw)}`;
+  if (hw === lw) return hw === 0 ? "Series starts" : `Series tied ${hw}-${lw}`;
+  return hw > lw ? `${ab(s.high)} leads ${hw}-${lw}` : `${ab(s.low)} leads ${lw}-${hw}`;
+}
+
+function findSeries(ctx: Ctx, id?: string) {
+  if (!id) return undefined;
+  for (const round of ctx.season.playoffs) for (const s of round) if (s.id === id) return s;
+  return undefined;
+}
+
+/** Where a team stands in the playoff race right now. */
+function raceLine(ctx: Ctx, teamId: string): string {
+  const seeds = playoffSeeds(ctx.season);
+  const team = ctx.teams.get(teamId)!;
+  const mine = seeds[team.conference]!.find((s) => s.teamId === teamId);
+  const done = ctx.season.phase !== "regular";
+  if (mine) return done ? `Made the playoffs as ${mine.seed}` : `Currently holds ${mine.seed}`;
+  const wc2 = seeds[team.conference]!.find((s) => s.seed === "WC2")!;
+  const pts = (id: string) => ctx.table.find((r) => r.team.id === id)!.pts;
+  const back = pts(wc2.teamId) - pts(teamId);
+  return done ? "Missed the playoffs" : `Out of a playoff spot, ${back} pt${back === 1 ? "" : "s"} back of WC2`;
 }
 
 // --------------------------------------------------------------------- home
@@ -59,25 +96,31 @@ export function Home({ ctx }: { ctx: Ctx }) {
   const { season, teams, table, stats, players, go } = ctx;
   const uid = season.userTeamId;
   const user = teams.get(uid)!;
-  const rank = table.findIndex((r) => r.team.id === uid) + 1;
-  const row = table[rank - 1]!;
+  const row = table.find((r) => r.team.id === uid)!;
+  const divRank = table.filter((r) => r.team.division === user.division).indexOf(row) + 1;
   const myGames = Object.values(season.results).filter((g) => g.home.teamId === uid || g.away.teamId === uid).sort((a, b) => a.day - b.day);
   const last = myGames[myGames.length - 1];
-  const next = season.schedule.find((g) => g.day >= season.currentDay && (g.home === uid || g.away === uid));
+  const next = season.phase === "regular" ? season.schedule.find((g) => g.day >= season.currentDay && (g.home === uid || g.away === uid)) : undefined;
   const recordOf = (id: string) => { const r = table.find((x) => x.team.id === id)!; return `${r.w}-${r.l}-${r.otl}`; };
   const teamLeaders = [...stats.skaters.values()].filter((s) => s.teamId === uid).sort((a, b) => b.pts - a.pts || b.g - a.g).slice(0, 6);
   const lastDay = season.currentDay - 1;
   const scores = Object.values(season.results).filter((g) => g.day === lastDay);
+  const injuries = Object.values(season.injuries).filter((i) => i.teamId === uid).sort((a, b) => b.daysLeft - a.daysLeft);
+  const mySeries = season.playoffs.flat().filter((s) => s.high === uid || s.low === uid).pop();
 
   return (
     <>
+      {season.phase === "done" && (
+        <div className="banner">{teams.get(season.champion!)!.name} are the champions! {season.champion === uid ? "That's your team." : ""}</div>
+      )}
       <section className="hero">
         <div className="card">
           <h2>{user.name}</h2>
           <div className="rec">
             <div><div className="big">{row.w}-{row.l}-{row.otl}</div><div className="lbl">Record</div></div>
-            <div><div className="big">{row.pts}</div><div className="lbl">Points · {ord(rank)} of {table.length}</div></div>
+            <div><div className="big">{row.pts}</div><div className="lbl">Points · {ord(divRank)} in {user.division}</div></div>
           </div>
+          <p style={{ margin: "0 0 6px", fontWeight: 600 }}>{raceLine(ctx, uid)}</p>
           <p className="note">Goals {row.gf} for, {row.ga} against · PP {pct(row.ppg / row.ppo * 100, 1)}% · PK {pct(100 - row.pkga / row.pko * 100, 1)}% · Streak {row.streak}</p>
           <h3>Last 10</h3>
           <div className="form">
@@ -91,35 +134,52 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <div className="card">
           {next ? (
             <>
-              <h3>Next game · Day {next.day + 1}</h3>
+              <h3>Next game · {dayDate(season, next.day)}</h3>
               <div className="match">
                 <div><div className="tm">{teams.get(next.away)!.name}</div><div className="lbl">{recordOf(next.away)}</div></div>
                 <div className="sc">@</div>
                 <div><div className="tm">{teams.get(next.home)!.name}</div><div className="lbl">{recordOf(next.home)}</div></div>
               </div>
             </>
-          ) : <h3>Your regular season is complete</h3>}
+          ) : mySeries ? (
+            <>
+              <h3>{ROUND_NAMES[mySeries.round - 1]}</h3>
+              <div className="match">
+                <div><div className="tm">{teams.get(mySeries.high)!.name}</div><div className="sc">{mySeries.highWins}</div></div>
+                <div className="lbl">vs</div>
+                <div><div className="tm">{teams.get(mySeries.low)!.name}</div><div className="sc">{mySeries.lowWins}</div></div>
+              </div>
+              <p style={{ textAlign: "center", fontWeight: 600 }}>{seriesStatus(ctx, mySeries)}</p>
+            </>
+          ) : <h3>{season.phase === "regular" ? "No games left" : "Your season is over"}</h3>}
           {last && (() => {
             const r = resultFor(last, uid);
+            const how = r.res === "W" ? "Won" : last.decidedIn === "REG" ? "Lost" : `Lost in ${last.decidedIn}`;
             return (
-              <p style={{ marginTop: 20 }}>Last game: <a href={`#game-${last.id}`}><b>{r.res === "W" ? "Won" : r.res === "L" ? "Lost" : "Lost in " + last.decidedIn} {r.me.goals}-{r.opp.goals}</b> {r.home ? "vs" : "at"} {teams.get(r.opp.teamId)!.name}{last.decidedIn !== "REG" && r.res === "W" ? ` (${last.decidedIn})` : ""}</a></p>
+              <p style={{ marginTop: 20 }}>Last game: <a href={`#game-${last.id}`}><b>{how} {r.me.goals}-{r.opp.goals}</b> {r.home ? "vs" : "at"} {teams.get(r.opp.teamId)!.name}{last.decidedIn !== "REG" && r.res === "W" ? ` (${last.decidedIn})` : ""}</a></p>
             );
           })()}
+          <h3 style={{ marginTop: 16 }}>Injuries</h3>
+          {injuries.length ? injuries.map((i) => (
+            <p key={i.playerId} style={{ margin: "4px 0" }}>
+              <b>{players.get(i.playerId)!.name}</b> <span className="note">{players.get(i.playerId)!.position} · {i.kind} · out {i.daysLeft} more day{i.daysLeft === 1 ? "" : "s"}</span>
+            </p>
+          )) : <p className="note">Everyone's healthy.</p>}
         </div>
       </section>
 
       <section className="grid">
         <div className="card">
-          <h3>Standings</h3>
+          <h3>{user.division} division</h3>
           <table>
-            <thead><tr><th className="l">#</th><th className="l">Team</th><th>GP</th><th>W-L-OTL</th><th>PTS</th></tr></thead>
-            <tbody>{table.map((r, i) => (
+            <thead><tr><th className="l">Team</th><th>GP</th><th>W-L-OTL</th><th>PTS</th></tr></thead>
+            <tbody>{table.filter((r) => r.team.division === user.division).map((r) => (
               <tr key={r.team.id} className={r.team.id === uid ? "you" : ""}>
-                <td className="l">{i + 1}</td><td className="l">{r.team.abbrev}</td><td>{r.gp}</td>
-                <td>{r.w}-{r.l}-{r.otl}</td><td className="pts">{r.pts}</td>
+                <td className="l">{r.team.name}</td><td>{r.gp}</td><td>{r.w}-{r.l}-{r.otl}</td><td className="pts">{r.pts}</td>
               </tr>
             ))}</tbody>
           </table>
+          <button style={{ marginTop: 8 }} onClick={() => go("standings")}>Full standings</button>
         </div>
         <div className="card">
           <h3>{user.abbrev} scoring leaders</h3>
@@ -131,8 +191,8 @@ export function Home({ ctx }: { ctx: Ctx }) {
               ))}</tbody>
             </table>
           ) : <p className="note">Stats appear once games are played.</p>}
-          <h3 style={{ marginTop: 20 }}>{lastDay >= 0 ? `Scores · Day ${lastDay + 1}` : "Scores"}</h3>
-          {scores.length ? scores.map((g) => <ScoreLine key={g.id} ctx={ctx} g={g} />) : <p className="note">No games yet.</p>}
+          <h3 style={{ marginTop: 20 }}>{lastDay >= 0 ? `Scores · ${dayDate(season, lastDay)}` : "Scores"}</h3>
+          {scores.length ? scores.map((g) => <ScoreLine key={g.id} ctx={ctx} g={g} />) : <p className="note">No games that day.</p>}
           {lastDay >= 0 && <button style={{ marginTop: 8 }} onClick={() => go("schedule")}>Full schedule</button>}
         </div>
       </section>
@@ -154,62 +214,103 @@ function ScoreLine({ ctx, g }: { ctx: Ctx; g: StoredGame }) {
 
 // ---------------------------------------------------------------- standings
 
+type View = "division" | "wildcard" | "conference" | "league";
+
 export function Standings({ ctx }: { ctx: Ctx }) {
   const { table, season } = ctx;
-  type R = (typeof table)[number];
-  const cols: Col<R>[] = [
-    { key: "rank", label: "#", l: true, get: (r) => table.indexOf(r) + 1, asc: true },
-    { key: "team", label: "Team", l: true, get: (r) => r.team.name },
+  const [view, setView] = useState<View>(() => (sessionGet("standView") as View) ?? "division");
+  const pick = (v: View) => { setView(v); sessionSet("standView", v); };
+  const seeds = playoffSeeds(season);
+  const seedOf = new Map(Object.values(seeds).flat().map((s) => [s.teamId, s.seed]));
+  const clinched = season.phase !== "regular";
+
+  const cols: Col<StandingRow>[] = [
+    { key: "team", label: "Team", l: true, get: (r) => r.team.name, show: (r) => <>{clinched && seedOf.has(r.team.id) ? <b className="note">x – </b> : null}{r.team.name}</> },
     { key: "gp", label: "GP", get: (r) => r.gp },
     { key: "w", label: "W", get: (r) => r.w },
     { key: "l", label: "L", get: (r) => r.l },
     { key: "otl", label: "OTL", get: (r) => r.otl },
     { key: "pts", label: "PTS", get: (r) => r.pts, show: (r) => <b>{r.pts}</b> },
-    { key: "ppct", label: "P%", get: (r) => (r.gp ? r.pts / (2 * r.gp) : 0), show: (r) => pct(r.pts / (2 * r.gp)) },
+    { key: "ppct", label: "P%", get: (r) => (r.gp ? r.pts / (2 * r.gp) : 0), show: (r) => (r.gp ? pct(r.pts / (2 * r.gp)) : "–") },
     { key: "rw", label: "RW", get: (r) => r.rw },
+    { key: "row", label: "ROW", get: (r) => r.row },
     { key: "gf", label: "GF", get: (r) => r.gf },
-    { key: "ga", label: "GA", get: (r) => r.ga },
+    { key: "ga", label: "GA", get: (r) => r.ga, asc: true },
     { key: "diff", label: "DIFF", get: (r) => r.gf - r.ga, show: (r) => signed(r.gf - r.ga) },
-    { key: "sf", label: "SF/GP", get: (r) => (r.gp ? r.sf / r.gp : 0), show: (r) => (r.gp ? (r.sf / r.gp).toFixed(1) : "–") },
-    { key: "sa", label: "SA/GP", get: (r) => (r.gp ? r.sa / r.gp : 0), show: (r) => (r.gp ? (r.sa / r.gp).toFixed(1) : "–") },
+    { key: "home", label: "HOME", get: (r) => r.home },
+    { key: "away", label: "AWAY", get: (r) => r.away },
     { key: "pp", label: "PP%", get: (r) => (r.ppo ? r.ppg / r.ppo : 0), show: (r) => (r.ppo ? (100 * r.ppg / r.ppo).toFixed(1) : "–") },
     { key: "pk", label: "PK%", get: (r) => (r.pko ? 1 - r.pkga / r.pko : 0), show: (r) => (r.pko ? (100 - 100 * r.pkga / r.pko).toFixed(1) : "–") },
     { key: "l10", label: "L10", get: (r) => r.last10 },
     { key: "strk", label: "STRK", get: (r) => r.streak },
   ];
+  const you = (r: StandingRow) => (r.team.id === season.userTeamId ? "you" : "");
+  const open = (r: StandingRow) => { sessionSet("roster", r.team.id); ctx.go("roster"); };
+  const tableOf = (rows: StandingRow[], cutAfter?: number, key = "") => (
+    <SortTable key={key} rows={rows} cols={cols} rowKey={(r) => r.team.id} onRow={open}
+      rowClass={(r, i) => `${you(r)} ${cutAfter !== undefined && i === cutAfter ? "cut" : ""}`} />
+  );
+  const confs = [...new Set(season.teams.map((t) => t.conference))];
+  const divsOf = (c: string) => [...new Set(season.teams.filter((t) => t.conference === c).map((t) => t.division))];
+
+  let body: ReactNode;
+  if (view === "league") body = tableOf(table, undefined, "league");
+  else if (view === "conference") body = confs.map((c) => (
+    <div key={c} style={{ marginBottom: 24 }}><h3>{c}ern Conference</h3>{tableOf(table.filter((r) => r.team.conference === c), undefined, c)}</div>
+  ));
+  else if (view === "division") body = confs.flatMap((c) => divsOf(c)).map((d) => (
+    <div key={d} style={{ marginBottom: 24 }}><h3>{d}</h3>{tableOf(table.filter((r) => r.team.division === d), 2, d)}</div>
+  ));
+  else body = confs.map((c) => {
+    const conf = table.filter((r) => r.team.conference === c);
+    const top = new Set(seeds[c]!.filter((s) => !s.seed.startsWith("WC")).map((s) => s.teamId));
+    return (
+      <div key={c} style={{ marginBottom: 32 }}>
+        <h2 style={{ fontSize: 28 }}>{c}ern Conference</h2>
+        {divsOf(c).map((d) => (
+          <div key={d} style={{ marginBottom: 16 }}><h3>{d}</h3>{tableOf(conf.filter((r) => r.team.division === d && top.has(r.team.id)), undefined, d)}</div>
+        ))}
+        <h3>Wild card</h3>
+        {tableOf(conf.filter((r) => !top.has(r.team.id)), 1, c + "wc")}
+      </div>
+    );
+  });
+
   return (
     <>
       <h2>Standings</h2>
-      <p className="note">Click a column to sort. Top 8 make the playoffs (playoffs coming in a later version).</p>
-      <SortTable rows={table} cols={cols} rowKey={(r) => r.team.id}
-        rowClass={(r) => (r.team.id === season.userTeamId ? "you" : "")} onRow={(r) => { sessionStorageSet("roster", r.team.id); ctx.go("roster"); }} />
+      <div className="bar seg">
+        {(["division", "wildcard", "conference", "league"] as View[]).map((v) => (
+          <button key={v} className={view === v ? "on" : ""} onClick={() => pick(v)}>{v === "wildcard" ? "Wild card" : v[0]!.toUpperCase() + v.slice(1)}</button>
+        ))}
+      </div>
+      <p className="note">Top 3 in each division plus 2 wild cards per conference make the playoffs; the red line marks the cutoff in the Division and Wild card views. Click a column to sort, or a team to see its roster.{clinched ? " x = made the playoffs." : ""}</p>
+      {body}
     </>
   );
-}
-
-function sessionStorageSet(k: string, v: string) {
-  try { sessionStorage.setItem(k, v); } catch { /* storage unavailable */ }
-}
-function sessionStorageGet(k: string) {
-  try { return sessionStorage.getItem(k); } catch { return null; }
 }
 
 // ----------------------------------------------------------------- schedule
 
 export function Schedule({ ctx }: { ctx: Ctx }) {
   const { season, teams } = ctx;
-  const [day, setDay] = useState(Math.max(0, Math.min(season.dayCount - 1, season.currentDay - 1)));
+  const lastDay = Math.max(season.dayCount, season.currentDay) - 1;
+  const [day, setDay] = useState(Math.max(0, Math.min(lastDay, season.currentDay - 1)));
   const [mine, setMine] = useState(false);
   const uid = season.userTeamId;
 
   if (mine) {
-    const games = season.schedule.filter((g) => g.home === uid || g.away === uid);
+    const playoffGames = Object.values(season.results).filter((g) => g.playoff && (g.home.teamId === uid || g.away.teamId === uid));
+    const games = [
+      ...season.schedule.filter((g) => g.home === uid || g.away === uid),
+      ...playoffGames.map((g) => ({ id: g.id, day: g.day, home: g.home.teamId, away: g.away.teamId })),
+    ].sort((a, b) => a.day - b.day);
     return (
       <>
         <h2>{teams.get(uid)!.name} schedule</h2>
         <div className="bar seg"><button onClick={() => setMine(false)}>By day</button><button className="on">My team</button></div>
         <table>
-          <thead><tr><th className="l">Day</th><th className="l">Opponent</th><th className="l">Result</th></tr></thead>
+          <thead><tr><th className="l">Date</th><th className="l">Opponent</th><th className="l">Result</th></tr></thead>
           <tbody>{games.map((g) => {
             const r = season.results[g.id];
             const home = g.home === uid;
@@ -221,7 +322,7 @@ export function Schedule({ ctx }: { ctx: Ctx }) {
             }
             return (
               <tr key={g.id} className={r ? "click" : ""} onClick={r ? () => ctx.go(`game-${g.id}`) : undefined}>
-                <td className="l">{g.day + 1}</td><td className="l">{home ? "vs" : "@"} {opp.name}</td><td className="l">{res}</td>
+                <td className="l">{dayDate(season, g.day)}{r?.playoff ? " · Playoffs" : ""}</td><td className="l">{home ? "vs" : "@"} {opp.name}</td><td className="l">{res}</td>
               </tr>
             );
           })}</tbody>
@@ -230,7 +331,9 @@ export function Schedule({ ctx }: { ctx: Ctx }) {
     );
   }
 
-  const games = season.schedule.filter((g) => g.day === day);
+  const games = day < season.dayCount
+    ? season.schedule.filter((g) => g.day === day)
+    : Object.values(season.results).filter((g) => g.day === day).map((g) => ({ id: g.id, day: g.day, home: g.home.teamId, away: g.away.teamId }));
   return (
     <>
       <h2>Schedule</h2>
@@ -238,10 +341,13 @@ export function Schedule({ ctx }: { ctx: Ctx }) {
         <span className="seg"><button className="on">By day</button> <button onClick={() => setMine(true)}>My team</button></span>
         <button onClick={() => setDay(Math.max(0, day - 1))} disabled={day === 0} aria-label="Previous day">‹</button>
         <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Day">
-          {Array.from({ length: season.dayCount }, (_, i) => <option key={i} value={i}>Day {i + 1}{i === season.currentDay ? " (next)" : ""}</option>)}
+          {Array.from({ length: lastDay + 1 }, (_, i) => (
+            <option key={i} value={i}>{dayDate(season, i)}{i >= season.dayCount ? " · Playoffs" : ""}{i === season.currentDay ? " (next)" : ""}</option>
+          ))}
         </select>
-        <button onClick={() => setDay(Math.min(season.dayCount - 1, day + 1))} disabled={day === season.dayCount - 1} aria-label="Next day">›</button>
+        <button onClick={() => setDay(Math.min(lastDay, day + 1))} disabled={day === lastDay} aria-label="Next day">›</button>
       </div>
+      {!games.length && <p className="note">No games on this day.</p>}
       <div className="grid">
         {games.map((g) => {
           const r = season.results[g.id];
@@ -265,12 +371,84 @@ export function Schedule({ ctx }: { ctx: Ctx }) {
   );
 }
 
+// ----------------------------------------------------------------- playoffs
+
+export function Playoffs({ ctx }: { ctx: Ctx }) {
+  const { season, teams } = ctx;
+  const [open, setOpen] = useState<string | null>(null);
+  const name = (id: string) => teams.get(id)!.name;
+
+  if (season.phase === "regular") {
+    const seeds = playoffSeeds(season);
+    const pts = (id: string) => ctx.table.find((r) => r.team.id === id)!.pts;
+    return (
+      <>
+        <h2>Playoff picture</h2>
+        <p className="note">If the season ended today. Top 3 in each division plus 2 wild cards per conference; best-of-7 series.</p>
+        <div className="grid">
+          {Object.entries(seeds).map(([conf, list]) => (
+            <div key={conf} className="card">
+              <h3>{conf}ern Conference</h3>
+              <table><tbody>{list.map((s) => (
+                <tr key={s.teamId} className={s.teamId === season.userTeamId ? "you" : ""}>
+                  <td className="l" style={{ width: 60 }}><b>{s.seed}</b></td><td className="l">{name(s.teamId)}</td><td className="pts">{pts(s.teamId)} pts</td>
+                </tr>
+              ))}</tbody></table>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {season.champion && <div className="banner">{name(season.champion)} win the championship!</div>}
+      <h2>Playoffs</h2>
+      <div className="bracket">
+        {season.playoffs.map((round, i) => (
+          <div key={i}>
+            <h3>{ROUND_NAMES[i]}</h3>
+            {round.map((s) => {
+              const isOpen = open === s.id;
+              const you = s.high === season.userTeamId || s.low === season.userTeamId;
+              const line = (id: string, seed: string, wins: number) => (
+                <div className={`sr ${s.winner === id ? "won" : s.winner ? "lost" : ""}`}>
+                  <span className="sd">{seed}</span><span>{teams.get(id)!.name}</span><b>{wins}</b>
+                </div>
+              );
+              return (
+                <div key={s.id} className="series" style={you ? { background: "var(--you)" } : undefined}>
+                  <button className="sbtn" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen}>
+                    {line(s.high, s.highSeed, s.highWins)}
+                    {line(s.low, s.lowSeed, s.lowWins)}
+                    <span className="note">{seriesStatus(ctx, s)}</span>
+                  </button>
+                  {isOpen && s.games.map((gid, k) => {
+                    const g = season.results[gid]!;
+                    return (
+                      <a key={gid} href={`#game-${gid}`} className="sg">
+                        Game {k + 1}: {teams.get(g.away.teamId)!.abbrev} {g.away.goals} @ {teams.get(g.home.teamId)!.abbrev} {g.home.goals}{g.decidedIn !== "REG" ? " (OT)" : ""}
+                      </a>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <p className="note">Click a series to see its games. Playoff stats are under Leaders.</p>
+    </>
+  );
+}
+
 // ------------------------------------------------------------------- roster
 
 export function Roster({ ctx }: { ctx: Ctx }) {
   const { season, teams, stats } = ctx;
   const [tid, setTid] = useState(() => {
-    const s = sessionStorageGet("roster");
+    const s = sessionGet("roster");
     return s && teams.has(s) ? s : season.userTeamId;
   });
   const team = teams.get(tid)!;
@@ -281,9 +459,15 @@ export function Roster({ ctx }: { ctx: Ctx }) {
   type P = (typeof skaters)[number];
   const st = (p: P) => stats.skaters.get(p.id);
   const n = (p: P, f: "gp" | "g" | "a" | "pts" | "pm" | "pim" | "sog" | "ppg") => st(p)?.[f] ?? 0;
+  const status = (p: P) => {
+    const inj = season.injuries[p.id];
+    if (inj) return <span className="tag bad" title={`${inj.kind}, out ${inj.daysLeft} more days`}>INJ {inj.daysLeft}d</span>;
+    if (p.callup) return <span className="tag">Call-up</span>;
+    return null;
+  };
 
   const cols: Col<P>[] = [
-    { key: "name", label: "Player", l: true, get: (p) => p.name },
+    { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <>{p.name} {status(p)}</> },
     { key: "pos", label: "Pos", l: true, get: (p) => p.position },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
@@ -307,15 +491,16 @@ export function Roster({ ctx }: { ctx: Ctx }) {
   type G = (typeof goalies)[number];
   const gs = (p: G) => stats.goalies.get(p.id);
   const gcols: Col<G>[] = [
-    { key: "name", label: "Goalie", l: true, get: (p) => p.name },
+    { key: "name", label: "Goalie", l: true, get: (p) => p.name, show: (p) => <>{p.name} {status(p)}</> },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
     { key: "gt", label: "GTD", get: (p) => p.goalie!.goaltending, show: (p) => <Rating v={p.goalie!.goaltending} /> },
     { key: "reb", label: "REB", get: (p) => p.goalie!.rebound, show: (p) => <Rating v={p.goalie!.rebound} /> },
     { key: "gp", label: "GP", get: (p) => gs(p)?.gp ?? 0 },
+    { key: "gs", label: "GS", get: (p) => gs(p)?.gs ?? 0 },
     { key: "rec", label: "W-L-OTL", get: (p) => gs(p)?.w ?? 0, show: (p) => (gs(p) ? `${gs(p)!.w}-${gs(p)!.l}-${gs(p)!.otl}` : "–") },
     { key: "sv", label: "SV%", get: (p) => (gs(p)?.sa ? gs(p)!.sv / gs(p)!.sa : 0), show: (p) => (gs(p)?.sa ? pct(gs(p)!.sv / gs(p)!.sa) : "–") },
-    { key: "gaa", label: "GAA", get: (p) => (gs(p)?.toi ? gs(p)!.ga * 3600 / gs(p)!.toi : 0), show: (p) => (gs(p)?.toi ? (gs(p)!.ga * 3600 / gs(p)!.toi).toFixed(2) : "–"), asc: true },
+    { key: "gaa", label: "GAA", get: (p) => (gs(p)?.toi ? gs(p)!.ga * 3600 / gs(p)!.toi : 99), show: (p) => (gs(p)?.toi ? (gs(p)!.ga * 3600 / gs(p)!.toi).toFixed(2) : "–"), asc: true },
     { key: "so", label: "SO", get: (p) => gs(p)?.so ?? 0 },
   ];
 
@@ -323,10 +508,11 @@ export function Roster({ ctx }: { ctx: Ctx }) {
     <>
       <div className="bar">
         <h2 style={{ margin: 0, marginRight: "auto" }}>{team.name}</h2>
-        <select value={tid} onChange={(e) => { setTid(e.target.value); sessionStorageSet("roster", e.target.value); }} aria-label="Team">
+        <select value={tid} onChange={(e) => { setTid(e.target.value); sessionSet("roster", e.target.value); }} aria-label="Team">
           {season.teams.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === season.userTeamId ? " (you)" : ""}</option>)}
         </select>
       </div>
+      <p className="note" style={{ marginTop: -8 }}>{team.conference}ern Conference · {team.division} division</p>
       <div className="grid" style={{ marginBottom: 20 }}>
         <div className="card lines">
           <h3>Forward lines</h3>
@@ -336,7 +522,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
           <h3>Defence &amp; goalies</h3>
           {lu.defencePairs.map((p, i) => <div key={i}><span>Pair {i + 1}</span>{p.map((id) => <span key={id}>{name(id)}</span>)}<span /></div>)}
           <div><span>Goalies</span><span>{name(lu.startingGoalie)}</span><span className="note">{name(lu.backupGoalie)} (backup)</span><span /></div>
-          <p className="note" style={{ margin: 0 }}>Lines are set automatically by overall for now; editing them is coming.</p>
+          <p className="note" style={{ margin: 0 }}>Lines from the last game. They're set automatically around injuries for now; a line editor is coming.</p>
         </div>
       </div>
       <h3>Skaters</h3>
@@ -351,7 +537,9 @@ export function Roster({ ctx }: { ctx: Ctx }) {
 // ------------------------------------------------------------------ leaders
 
 export function Leaders({ ctx }: { ctx: Ctx }) {
-  const { stats, players, teams, season } = ctx;
+  const { players, teams, season } = ctx;
+  const [po, setPo] = useState(season.phase !== "regular" && sessionGet("leadersPo") === "1");
+  const stats = useMemo(() => (po ? playerStats(season, true) : ctx.stats), [po, season, ctx.stats]);
   const sk = [...stats.skaters.values()];
   const maxGp = Math.max(0, ...sk.map((s) => s.gp));
   const gl = [...stats.goalies.values()].filter((g) => g.gp >= Math.max(1, Math.floor(maxGp / 3)));
@@ -372,20 +560,26 @@ export function Leaders({ ctx }: { ctx: Ctx }) {
     </div>
   );
   const top = <T,>(arr: T[], f: (x: T) => number, asc = false) => [...arr].sort((a, b) => (asc ? f(a) - f(b) : f(b) - f(a))).slice(0, 10);
+  const set = (v: boolean) => { setPo(v); sessionSet("leadersPo", v ? "1" : "0"); };
 
   return (
     <>
       <h2>League leaders</h2>
+      <div className="bar seg">
+        <button className={po ? "" : "on"} onClick={() => set(false)}>Regular season</button>
+        <button className={po ? "on" : ""} disabled={season.phase === "regular"} onClick={() => set(true)}>Playoffs</button>
+      </div>
       <div className="grid">
         {board("Points", top(sk, (s) => s.pts + s.g / 1000).map((s) => ({ id: s.playerId, team: s.teamId, v: s.pts })))}
         {board("Goals", top(sk, (s) => s.g).map((s) => ({ id: s.playerId, team: s.teamId, v: s.g })))}
         {board("Assists", top(sk, (s) => s.a).map((s) => ({ id: s.playerId, team: s.teamId, v: s.a })))}
         {board("Plus/minus", top(sk, (s) => s.pm).map((s) => ({ id: s.playerId, team: s.teamId, v: signed(s.pm) })))}
         {board("Power-play goals", top(sk, (s) => s.ppg).map((s) => ({ id: s.playerId, team: s.teamId, v: s.ppg })))}
-        {board("Penalty minutes", top(sk, (s) => s.pim).map((s) => ({ id: s.playerId, team: s.teamId, v: s.pim })))}
+        {board("Game-winning goals", top(sk, (s) => s.gwg).map((s) => ({ id: s.playerId, team: s.teamId, v: s.gwg })))}
         {board("Save %", top(gl, (g) => (g.sa ? g.sv / g.sa : 0)).map((g) => ({ id: g.playerId, team: g.teamId, v: pct(g.sv / g.sa) })))}
         {board("Goals-against average", top(gl, (g) => g.ga * 3600 / g.toi, true).map((g) => ({ id: g.playerId, team: g.teamId, v: (g.ga * 3600 / g.toi).toFixed(2) })))}
         {board("Wins", top(gl, (g) => g.w).map((g) => ({ id: g.playerId, team: g.teamId, v: g.w })))}
+        {board("Shutouts", top(gl, (g) => g.so).map((g) => ({ id: g.playerId, team: g.teamId, v: g.so })))}
       </div>
     </>
   );
@@ -394,24 +588,26 @@ export function Leaders({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------- box score
 
 export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
-  const { teams, players } = ctx;
+  const { teams, players, season } = ctx;
   const home = teams.get(game.home.teamId)!, away = teams.get(game.away.teamId)!;
   const nm = (id: string) => players.get(id)?.name ?? id;
-  const periodName = (p: number) => (p <= 3 ? `${ord(p)} period` : p === 4 ? "Overtime" : "Shootout");
+  const periodName = (p: number) => (p <= 3 ? `${ord(p)} period` : game.playoff ? `Overtime ${p - 3 > 1 ? p - 3 : ""}` : p === 4 ? "Overtime" : "Shootout");
   const byPeriod = new Map<number, typeof game.events>();
   for (const e of game.events) if (e.type !== "period_end") (byPeriod.get(e.period) ?? byPeriod.set(e.period, []).get(e.period)!).push(e);
+  const series = findSeries(ctx, game.seriesId);
+  const gameNo = series ? series.games.indexOf(game.id) + 1 : 0;
 
-  // goals per period line score
   const periods = Math.max(3, ...game.events.map((e) => e.period));
+  const colName = (i: number) => (i < 3 ? String(i + 1) : game.playoff ? `OT${i - 2 > 1 ? i - 2 : ""}` : i === 3 ? "OT" : "SO");
   const line = (tid: string) => Array.from({ length: periods }, (_, i) =>
-    game.events.filter((e) => e.type === "goal" && e.team === tid && e.period === i + 1).length);
+    game.events.filter((e) => e.type === "goal" && e.team === tid && e.period === i + 1).length + (i === 4 && !game.playoff && game.winner === tid ? 1 : 0));
 
   const skTable = (box: TeamBox) => {
     const rows = Object.values(box.skaters);
     type S = (typeof rows)[number];
     const cols: Col<S>[] = [
       { key: "n", label: "Player", l: true, get: (s) => nm(s.playerId) },
-      { key: "pos", label: "Pos", l: true, get: (s) => players.get(s.playerId)!.position },
+      { key: "pos", label: "Pos", l: true, get: (s) => players.get(s.playerId)?.position ?? "" },
       { key: "g", label: "G", get: (s) => s.goals },
       { key: "a", label: "A", get: (s) => s.assists },
       { key: "p", label: "P", get: (s) => s.goals + s.assists, show: (s) => <b>{s.goals + s.assists}</b> },
@@ -432,19 +628,23 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
     <>
       <div className="score">
         <div><div className="t">{away.name}</div><div className="n">{game.away.goals}</div></div>
-        <div className="t">{game.decidedIn === "REG" ? "Final" : `Final/${game.decidedIn}`}<div style={{ fontSize: 16, fontWeight: 500 }}>Day {game.day + 1}</div></div>
+        <div className="t">{game.decidedIn === "REG" ? "Final" : `Final/${game.decidedIn}`}
+          <div style={{ fontSize: 16, fontWeight: 500 }}>{dayDate(season, game.day)}{series ? ` · ${ROUND_NAMES[series.round - 1]}, game ${gameNo}` : ""}</div>
+        </div>
         <div><div className="t">{home.name}</div><div className="n">{game.home.goals}</div></div>
       </div>
 
       <div className="grid" style={{ marginBottom: 20 }}>
         <div className="card">
           <h3>Game summary</h3>
-          <table>
-            <thead><tr><th className="l">Team</th>{line(away.id).map((_, i) => <th key={i}>{i < 3 ? i + 1 : i === 3 ? "OT" : "SO"}</th>)}<th>T</th></tr></thead>
-            <tbody>{[[away, game.away], [home, game.home]].map(([t, b]) => (
-              <tr key={(t as typeof home).id}><td className="l">{(t as typeof home).abbrev}</td>{line((t as typeof home).id).map((g, i) => <td key={i}>{g}</td>)}<td className="pts">{(b as TeamBox).goals}</td></tr>
-            ))}</tbody>
-          </table>
+          <div className="scroll">
+            <table>
+              <thead><tr><th className="l">Team</th>{line(away.id).map((_, i) => <th key={i}>{colName(i)}</th>)}<th>T</th></tr></thead>
+              <tbody>{([[away, game.away], [home, game.home]] as const).map(([t, b]) => (
+                <tr key={t.id}><td className="l">{t.abbrev}</td>{line(t.id).map((g, i) => <td key={i}>{g}</td>)}<td className="pts">{b.goals}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
           <table style={{ marginTop: 16 }}>
             <thead><tr><th className="l"></th><th>{away.abbrev}</th><th>{home.abbrev}</th></tr></thead>
             <tbody>
@@ -453,6 +653,7 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
               <tr><td className="l">Penalty minutes</td><td>{game.away.pim}</td><td>{game.home.pim}</td></tr>
             </tbody>
           </table>
+          {series && <p style={{ marginTop: 12 }}><a href="#playoffs">{seriesStatus(ctx, series)}</a></p>}
         </div>
         <div className="card">
           <h3>Scoring &amp; penalties</h3>
@@ -462,7 +663,7 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
               {evs.map((e, i) => (
                 <div key={i} className={`ev ${e.type}`}>
                   <span className="tm">{e.type === "shootout" ? "SO" : toi(e.time)}</span>
-                  <span>{e.type === "goal" ? <><b>{teams.get(e.team)!.abbrev} goal{e.strength !== "EV" ? ` (${e.strength})` : ""}</b> — {nm(e.playerId!)}{e.assists?.length ? <span className="note"> from {e.assists.map(nm).join(", ")}</span> : <span className="note"> unassisted</span>}</>
+                  <span>{e.type === "goal" ? <><b>{teams.get(e.team)!.abbrev} goal{e.strength && e.strength !== "EV" ? ` (${e.strength})` : ""}</b> — {nm(e.playerId!)}{e.assists?.length ? <span className="note"> from {e.assists.map(nm).join(", ")}</span> : <span className="note"> unassisted</span>}</>
                     : e.type === "penalty" ? <span className="note">{teams.get(e.team)!.abbrev} penalty — {nm(e.playerId!)}, 2 min</span>
                     : <span>{teams.get(e.team)!.abbrev} — {e.text.replace(/^SO: /, "")}</span>}</span>
                 </div>

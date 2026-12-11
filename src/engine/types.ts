@@ -26,6 +26,8 @@ export interface Player {
   name: string;
   position: Position;
   age: number;
+  /** Replacement player called up to cover injuries. */
+  callup?: boolean;
   skater?: SkaterRatings;
   goalie?: GoalieRatings;
 }
@@ -44,6 +46,8 @@ export interface Team {
   id: string;
   name: string;
   abbrev: string;
+  conference: string;
+  division: string;
   players: Player[];
   lineup: Lineup;
 }

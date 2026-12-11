@@ -13,17 +13,17 @@ export const TUNING = {
 
   // ---- shot generation ----
   /** Base shot attempts per team per tick at 5v5 between average lines. */
-  baseAttemptRate: 0.062,
+  baseAttemptRate: 0.0595,
   /** How strongly (attack - opposing defence) moves the attempt rate. */
   attackVsDefenceWeight: 0.6,
-  homeIceAttemptBonus: 1.05,
+  homeIceAttemptBonus: 1.08,
 
   // ---- attempt outcomes (before shooter accuracy adjustments) ----
   blockChance: 0.24,        // scaled by opposing defence
   missChance: 0.22,         // scaled by shooter accuracy
 
   // ---- shot quality / finishing (on-net shots) ----
-  baseGoalChance: 0.080,
+  baseGoalChance: 0.078,
   shooterWeight: 0.5,      // effect of shooting rating (per 50 rating points, log-scale)
   passerWeight: 0.30,       // effect of best linemate passing
   defenceWeight: 0.30,      // effect of opposing defenders
@@ -42,8 +42,8 @@ export const TUNING = {
 
   // ---- game state effects ----
   /** Extra attempt rate for the trailing team in the 3rd period, per goal down (capped at 2). */
-  scoreEffectPerGoal: 0.08,
-  pullGoalieSeconds: 90,     // pull when trailing by 1-2 with this much left
+  scoreEffectPerGoal: 0.16,
+  pullGoalieSeconds: 150,     // pull when trailing by 1-2 with this much left
   extraAttackerBoost: 1.35,
   emptyNetGoalChance: 0.80,  // on-net shot at an empty net
 
