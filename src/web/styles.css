@@ -138,3 +138,24 @@ tr.cut td { border-bottom: 3px solid var(--red) }
   .cd .note, .cd .po { display: none }
   .dow { font-size: 13px }
 }
+
+/* ---------- stats & player pages ---------- */
+.plink { text-decoration: none; font-weight: 600 }
+.plink:hover { text-decoration: underline }
+.search, .bar input[type=search] { font: inherit; font-size: 16px; min-height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 0 12px; flex: 1 1 180px }
+.chk { display: flex; gap: 8px; align-items: center; min-height: 44px }
+.chk input { width: 20px; height: 20px }
+.phead { display: flex; gap: 20px; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap }
+.ovr { font-family: var(--head); font-size: 64px; font-weight: 800; line-height: 1; background: var(--blue); color: #fff; padding: 10px 18px; border-radius: 10px; text-align: center }
+.ovr span { display: block; font-size: 16px; font-weight: 600; opacity: .8 }
+.rbar { display: grid; grid-template-columns: 120px minmax(0, 1fr) 32px; gap: 10px; align-items: center; padding: 4px 0 }
+.rbar .track { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden }
+.rbar .track span { display: block; height: 100% }
+.rbar b { text-align: right; font-variant-numeric: tabular-nums }
+.kf { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px }
+.kf div { display: flex; flex-direction: column }
+.kf b { font-family: var(--head); font-size: 30px; line-height: 1.1 }
+.kf span { color: var(--muted); font-size: 13px }
+.strip { display: flex; align-items: flex-end; gap: 2px; height: 80px; margin: 6px 0 4px }
+.strip a { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0 }
+.foot { margin-top: 40px; text-align: center }

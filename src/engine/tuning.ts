@@ -13,14 +13,14 @@ export const TUNING = {
 
   // ---- shot generation ----
   /** Base shot attempts per team per tick at 5v5 between average lines. */
-  baseAttemptRate: 0.0595,
+  baseAttemptRate: 0.064,
   /** How strongly (attack - opposing defence) moves the attempt rate. */
   attackVsDefenceWeight: 0.6,
   homeIceAttemptBonus: 1.08,
 
   // ---- attempt outcomes (before shooter accuracy adjustments) ----
-  blockChance: 0.24,        // scaled by opposing defence
-  missChance: 0.22,         // scaled by shooter accuracy
+  blockChance: 0.275,        // scaled by opposing defence
+  missChance: 0.25,         // scaled by shooter accuracy
 
   // ---- shot quality / finishing (on-net shots) ----
   baseGoalChance: 0.078,
@@ -50,6 +50,16 @@ export const TUNING = {
   // ---- overtime / shootout ----
   otAttemptMultiplier: 2.1,  // 3-on-3 is wide open
   shootoutBaseChance: 0.31,
+
+  // ---- faceoffs, possession and puck battles ----
+  stoppageRate: 0.028,        // per tick: icings, offsides, pucks out of play
+  saveFreezeChance: 0.45,     // goalie covers the puck after a save
+  faceoffHomeEdge: 0.01,      // home centre puts his stick down last
+  faceoffPossessionTicks: 2,  // possession advantage after winning a draw
+  possessionBoost: 1.3,       // attempt-rate multiplier while in possession
+  hitRate: 0.029,             // per team per tick (~22 hits/game)
+  takeawayRate: 0.0085,       // (~6/game)
+  giveawayRate: 0.011,        // (~8/game)
 
   // ---- deployment & fatigue ----
   forwardShiftSeconds: 45,

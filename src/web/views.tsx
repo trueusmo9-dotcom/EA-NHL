@@ -7,20 +7,25 @@ import type { Ctx } from "./App";
 
 // ------------------------------------------------------------------ helpers
 
-const toi = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
-const pct = (x: number, d = 3) => (Number.isFinite(x) ? x.toFixed(d).replace(/^0/, "") : "–");
-const ord = (n: number) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] ?? ["th", "st", "nd", "rd"][n % 100] ?? "th");
-const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+export const toi = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+export const pct = (x: number, d = 3) => (Number.isFinite(x) ? x.toFixed(d).replace(/^0/, "") : "–");
+export const ord = (n: number) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] ?? ["th", "st", "nd", "rd"][n % 100] ?? "th");
+export const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
-function Rating({ v }: { v: number }) {
+export function Rating({ v }: { v: number }) {
   const hue = Math.max(0, Math.min(130, ((v - 35) / 45) * 130));
   return <span className="rating" style={{ background: `hsl(${hue} 65% 45% / .22)` }}>{v}</span>;
 }
 
-interface Col<T> { key: string; label: string; get: (r: T) => number | string; show?: (r: T) => ReactNode; l?: boolean; asc?: boolean }
+/** Player name that opens the player's profile. */
+export function PLink({ id, name }: { id: string; name: string }) {
+  return <a className="plink" href={`#player-${id}`} onClick={(e) => e.stopPropagation()}>{name}</a>;
+}
+
+export interface Col<T> { key: string; label: string; get: (r: T) => number | string; show?: (r: T) => ReactNode; l?: boolean; asc?: boolean }
 
 /** Table with click-to-sort column headers. */
-function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
+export function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
   rows: T[]; cols: Col<T>[]; initial?: string; rowKey: (r: T) => string;
   rowClass?: (r: T, i: number) => string; onRow?: (r: T) => void; limit?: number;
 }) {
@@ -49,17 +54,17 @@ function SortTable<T>({ rows, cols, initial, rowKey, rowClass, onRow, limit }: {
   );
 }
 
-function resultFor(g: StoredGame, teamId: string) {
+export function resultFor(g: StoredGame, teamId: string) {
   const me = g.home.teamId === teamId ? g.home : g.away;
   const opp = me === g.home ? g.away : g.home;
   const res = g.winner === teamId ? "W" : g.decidedIn === "REG" || g.playoff ? "L" : "O";
   return { me, opp, res, home: me === g.home };
 }
 
-function sessionSet(k: string, v: string) {
+export function sessionSet(k: string, v: string) {
   try { sessionStorage.setItem(k, v); } catch { /* storage unavailable */ }
 }
-function sessionGet(k: string) {
+export function sessionGet(k: string) {
   try { return sessionStorage.getItem(k); } catch { return null; }
 }
 
@@ -162,7 +167,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
           <h3 style={{ marginTop: 16 }}>Injuries</h3>
           {injuries.length ? injuries.map((i) => (
             <p key={i.playerId} style={{ margin: "4px 0" }}>
-              <b>{players.get(i.playerId)!.name}</b> <span className="note">{players.get(i.playerId)!.position} · {i.kind} · out {i.daysLeft} more day{i.daysLeft === 1 ? "" : "s"}</span>
+              <PLink id={i.playerId} name={players.get(i.playerId)!.name} /> <span className="note">{players.get(i.playerId)!.position} · {i.kind} · out {i.daysLeft} more day{i.daysLeft === 1 ? "" : "s"}</span>
             </p>
           )) : <p className="note">Everyone's healthy.</p>}
         </div>
@@ -187,7 +192,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
             <table>
               <thead><tr><th className="l">Player</th><th>GP</th><th>G</th><th>A</th><th>P</th><th>+/-</th></tr></thead>
               <tbody>{teamLeaders.map((s) => (
-                <tr key={s.playerId}><td className="l">{players.get(s.playerId)!.name}</td><td>{s.gp}</td><td>{s.g}</td><td>{s.a}</td><td className="pts">{s.pts}</td><td>{signed(s.pm)}</td></tr>
+                <tr key={s.playerId}><td className="l"><PLink id={s.playerId} name={players.get(s.playerId)!.name} /></td><td>{s.gp}</td><td>{s.g}</td><td>{s.a}</td><td className="pts">{s.pts}</td><td>{signed(s.pm)}</td></tr>
               ))}</tbody>
             </table>
           ) : <p className="note">Stats appear once games are played.</p>}
@@ -512,7 +517,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
   };
 
   const cols: Col<P>[] = [
-    { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <>{p.name} {status(p)}</> },
+    { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <><PLink id={p.id} name={p.name} /> {status(p)}</> },
     { key: "pos", label: "Pos", l: true, get: (p) => p.position },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
@@ -521,6 +526,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
     { key: "ska", label: "SKA", get: (p) => p.skater!.skating, show: (p) => <Rating v={p.skater!.skating} /> },
     { key: "def", label: "DEF", get: (p) => p.skater!.defense, show: (p) => <Rating v={p.skater!.defense} /> },
     { key: "phy", label: "PHY", get: (p) => p.skater!.physical, show: (p) => <Rating v={p.skater!.physical} /> },
+    { key: "fo", label: "FO", get: (p) => p.skater!.faceoffs ?? 0, show: (p) => <Rating v={p.skater!.faceoffs ?? 0} /> },
     { key: "dis", label: "DIS", get: (p) => p.skater!.discipline, show: (p) => <Rating v={p.skater!.discipline} /> },
     { key: "end", label: "END", get: (p) => p.skater!.endurance, show: (p) => <Rating v={p.skater!.endurance} /> },
     { key: "gp", label: "GP", get: (p) => n(p, "gp") },
@@ -536,7 +542,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
   type G = (typeof goalies)[number];
   const gs = (p: G) => stats.goalies.get(p.id);
   const gcols: Col<G>[] = [
-    { key: "name", label: "Goalie", l: true, get: (p) => p.name, show: (p) => <>{p.name} {status(p)}</> },
+    { key: "name", label: "Goalie", l: true, get: (p) => p.name, show: (p) => <><PLink id={p.id} name={p.name} /> {status(p)}</> },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
     { key: "gt", label: "GTD", get: (p) => p.goalie!.goaltending, show: (p) => <Rating v={p.goalie!.goaltending} /> },
@@ -590,7 +596,7 @@ export function Leaders({ ctx }: { ctx: Ctx }) {
   const gl = [...stats.goalies.values()].filter((g) => g.gp >= Math.max(1, Math.floor(maxGp / 3)));
   const who = (id: string) => {
     const p = players.get(id)!;
-    return <>{p.name} <span className="note">{teams.get(p.teamId)!.abbrev} · {p.position}</span></>;
+    return <><PLink id={id} name={p.name} /> <span className="note">{teams.get(p.teamId)!.abbrev} · {p.position}</span></>;
   };
   const board = (title: string, rows: { id: string; v: ReactNode; team: string }[]) => (
     <div className="card" key={title}>
@@ -625,6 +631,14 @@ export function Leaders({ ctx }: { ctx: Ctx }) {
         {board("Goals-against average", top(gl, (g) => g.ga * 3600 / g.toi, true).map((g) => ({ id: g.playerId, team: g.teamId, v: (g.ga * 3600 / g.toi).toFixed(2) })))}
         {board("Wins", top(gl, (g) => g.w).map((g) => ({ id: g.playerId, team: g.teamId, v: g.w })))}
         {board("Shutouts", top(gl, (g) => g.so).map((g) => ({ id: g.playerId, team: g.teamId, v: g.so })))}
+        {board("Goals saved above expected", top(gl, (g) => g.xga - g.ga).map((g) => ({ id: g.playerId, team: g.teamId, v: signed(Number((g.xga - g.ga).toFixed(1))) })))}
+        {board("Expected goals (ixG)", top(sk, (s) => s.ixg).map((s) => ({ id: s.playerId, team: s.teamId, v: s.ixg.toFixed(1) })))}
+        {board("Shot attempt share (CF%)", top(sk.filter((s) => s.gp >= maxGp / 2), (s) => s.cf / Math.max(1, s.cf + s.ca)).map((s) => ({ id: s.playerId, team: s.teamId, v: (100 * s.cf / Math.max(1, s.cf + s.ca)).toFixed(1) })))}
+        {board("Hits", top(sk, (s) => s.hits).map((s) => ({ id: s.playerId, team: s.teamId, v: s.hits })))}
+        {board("Blocked shots", top(sk, (s) => s.blocks).map((s) => ({ id: s.playerId, team: s.teamId, v: s.blocks })))}
+        {board("Faceoff % (min. 10 per game)", top(sk.filter((s) => s.fow + s.fol >= 10 * s.gp), (s) => s.fow / (s.fow + s.fol)).map((s) => ({ id: s.playerId, team: s.teamId, v: (100 * s.fow / (s.fow + s.fol)).toFixed(1) })))}
+        {board("Takeaways", top(sk, (s) => s.takeaways).map((s) => ({ id: s.playerId, team: s.teamId, v: s.takeaways })))}
+        {board("Time on ice per game", top(sk.filter((s) => s.gp >= maxGp / 2), (s) => s.toi / s.gp).map((s) => ({ id: s.playerId, team: s.teamId, v: toi(s.toi / s.gp) })))}
       </div>
     </>
   );
@@ -651,7 +665,7 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
     const rows = Object.values(box.skaters);
     type S = (typeof rows)[number];
     const cols: Col<S>[] = [
-      { key: "n", label: "Player", l: true, get: (s) => nm(s.playerId) },
+      { key: "n", label: "Player", l: true, get: (s) => nm(s.playerId), show: (s) => <PLink id={s.playerId} name={nm(s.playerId)} /> },
       { key: "pos", label: "Pos", l: true, get: (s) => players.get(s.playerId)?.position ?? "" },
       { key: "g", label: "G", get: (s) => s.goals },
       { key: "a", label: "A", get: (s) => s.assists },
@@ -659,13 +673,19 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
       { key: "pm", label: "+/-", get: (s) => s.plusMinus, show: (s) => signed(s.plusMinus) },
       { key: "sog", label: "SOG", get: (s) => s.shots },
       { key: "pim", label: "PIM", get: (s) => s.pim },
+      { key: "hit", label: "HIT", get: (s) => s.hits ?? 0 },
+      { key: "blk", label: "BLK", get: (s) => s.blocks ?? 0 },
+      { key: "fo", label: "FO", get: (s) => s.fow ?? 0, show: (s) => ((s.fow ?? 0) + (s.fol ?? 0) ? `${s.fow}-${s.fol}` : "–") },
+      { key: "ixg", label: "ixG", get: (s) => s.ixg ?? 0, show: (s) => (s.ixg ?? 0).toFixed(2) },
+      { key: "pp", label: "PP", get: (s) => s.ppToi ?? 0, show: (s) => toi(s.ppToi ?? 0) },
+      { key: "sh", label: "SH", get: (s) => s.shToi ?? 0, show: (s) => toi(s.shToi ?? 0) },
       { key: "toi", label: "TOI", get: (s) => s.toi, show: (s) => toi(s.toi) },
     ];
     return <SortTable rows={rows} cols={cols} initial="toi" rowKey={(s) => s.playerId} />;
   };
   const gLine = (box: TeamBox) => Object.values(box.goalies).filter((g) => g.toi > 0).map((g) => (
     <p key={g.playerId} style={{ margin: "8px 0 0" }}>
-      <b>{nm(g.playerId)}</b> — {g.saves} saves on {g.shotsAgainst} shots ({g.shotsAgainst ? pct(g.saves / g.shotsAgainst) : "–"}), {toi(g.toi)}
+      <PLink id={g.playerId} name={nm(g.playerId)} /> — {g.saves} saves on {g.shotsAgainst} shots ({g.shotsAgainst ? pct(g.saves / g.shotsAgainst) : "–"}), {(g.xga ?? 0).toFixed(2)} xGA, {toi(g.toi)}
     </p>
   ));
 
@@ -696,6 +716,14 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
               <tr><td className="l">Shots</td><td>{game.away.shots}</td><td>{game.home.shots}</td></tr>
               <tr><td className="l">Power play</td><td>{game.away.ppGoals}/{game.away.ppOpportunities}</td><td>{game.home.ppGoals}/{game.home.ppOpportunities}</td></tr>
               <tr><td className="l">Penalty minutes</td><td>{game.away.pim}</td><td>{game.home.pim}</td></tr>
+              <tr><td className="l">Shot attempts</td><td>{game.away.attempts}</td><td>{game.home.attempts}</td></tr>
+              <tr><td className="l">Expected goals</td><td>{game.away.xg.toFixed(2)}</td><td>{game.home.xg.toFixed(2)}</td></tr>
+              <tr><td className="l">Faceoffs won</td><td>{game.away.fow} ({Math.round(100 * game.away.fow / Math.max(1, game.away.fow + game.home.fow))}%)</td><td>{game.home.fow} ({Math.round(100 * game.home.fow / Math.max(1, game.away.fow + game.home.fow))}%)</td></tr>
+              <tr><td className="l">Hits</td><td>{game.away.hits}</td><td>{game.home.hits}</td></tr>
+              <tr><td className="l">Blocked shots</td><td>{game.away.blocks}</td><td>{game.home.blocks}</td></tr>
+              <tr><td className="l">Takeaways</td><td>{game.away.takeaways}</td><td>{game.home.takeaways}</td></tr>
+              <tr><td className="l">Giveaways</td><td>{game.away.giveaways}</td><td>{game.home.giveaways}</td></tr>
+              <tr><td className="l">Power-play time</td><td>{toi(game.away.ppToi)}</td><td>{toi(game.home.ppToi)}</td></tr>
             </tbody>
           </table>
           {series && <p style={{ marginTop: 12 }}><a href="#playoffs">{seriesStatus(ctx, series)}</a></p>}
@@ -708,7 +736,7 @@ export function BoxScore({ ctx, game }: { ctx: Ctx; game: StoredGame }) {
               {evs.map((e, i) => (
                 <div key={i} className={`ev ${e.type}`}>
                   <span className="tm">{e.type === "shootout" ? "SO" : toi(e.time)}</span>
-                  <span>{e.type === "goal" ? <><b>{teams.get(e.team)!.abbrev} goal{e.strength && e.strength !== "EV" ? ` (${e.strength})` : ""}</b> — {nm(e.playerId!)}{e.assists?.length ? <span className="note"> from {e.assists.map(nm).join(", ")}</span> : <span className="note"> unassisted</span>}</>
+                  <span>{e.type === "goal" ? <><b>{teams.get(e.team)!.abbrev} goal{e.strength && e.strength !== "EV" ? ` (${e.strength})` : ""}</b> — <PLink id={e.playerId!} name={nm(e.playerId!)} />{e.assists?.length ? <span className="note"> from {e.assists.map(nm).join(", ")}</span> : <span className="note"> unassisted</span>}</>
                     : e.type === "penalty" ? <span className="note">{teams.get(e.team)!.abbrev} penalty — {nm(e.playerId!)}, 2 min</span>
                     : <span>{teams.get(e.team)!.abbrev} — {e.text.replace(/^SO: /, "")}</span>}</span>
                 </div>

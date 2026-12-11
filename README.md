@@ -2,7 +2,7 @@
 
 A hockey management sim in the spirit of Football Manager / Hockey Legacy Manager, built as a web app.
 
-**Current stage:** v0.3, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface.
+**Current stage:** v0.4, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface. Deep stat tracking (faceoffs, hits, blocks, takeaways/giveaways, Corsi, expected goals, GSAx, TOI by strength) feeds a Stats tab and player profile pages with game logs. Saves live in IndexedDB.
 
 ## Quick start
 
@@ -25,8 +25,9 @@ src/engine/        pure TypeScript, no Node/browser deps (runs in the web app as
   gameSim.ts       the game simulation
   generate.ts      random fictional league + auto lineups
   rng.ts           seedable RNG (any game is replayable from its seed)
-  season.ts        schedule (82 games/team), sim-a-day, standings, player stat totals
-src/web/           React web interface (Home, Standings, Schedule, Box score, Roster, Leaders)
+  season.ts        schedule, playoffs, injuries, standings, stat totals, game logs
+src/web/           React web interface (Home, Standings, Schedule, Playoffs, Roster, Stats, Leaders, player pages)
+  store.ts         IndexedDB save/load (one record per game, only new games written)
 src/cli/           command-line tools for testing and calibration
 ```
 
@@ -56,6 +57,12 @@ Ratings run 1–99, with 50 = an average NHL regular.
 | Games past regulation | 23.3% | 21 – 24% |
 | Home win % | 53.3% | 53 – 55% |
 | Backup goalie starts / team / season | 24.4 | 18 – 28 |
+| Shot attempts (Corsi) | 54.8 | 55 – 60 |
+| Faceoffs per game | 55.6 | 55 – 60 |
+| Hits | 22.8 | 20 – 24 |
+| Blocked shots | 15.2 | 13 – 16 |
+| Takeaways / giveaways | 6.5 / 7.7 | 5–7 / 7–9 |
+| Expected goals vs goals | 3.16 vs 3.12 | about equal |
 
 ## Known gaps / next steps (toward HLM-style depth)
 
@@ -64,4 +71,3 @@ Ratings run 1–99, with 50 = an average NHL regular.
 - Multi-season careers: aging, development/potential, draft and prospects, retirements, awards, history
 - Coaching staff and scouting
 - Engine depth: faceoffs, zone starts, shot types/locations, line matching
-- Browser save is near the localStorage limit for one season; multi-season saves will need IndexedDB

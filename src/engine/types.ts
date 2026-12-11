@@ -10,6 +10,7 @@ export interface SkaterRatings {
   passing: number;    // playmaking -> creates better shot chances
   skating: number;    // speed/agility -> possession and zone entries
   defense: number;    // positioning, stick work -> suppresses shots
+  faceoffs: number;   // draw-taking ability
   physical: number;   // checking, battles -> puck recovery
   discipline: number; // higher = fewer penalties
   endurance: number;  // fatigue rate
@@ -55,7 +56,7 @@ export interface Team {
 // ---------- game output ----------
 
 export type EventType =
-  | "faceoff" | "shot" | "goal" | "save" | "miss" | "block"
+  | "faceoff" | "shot" | "goal" | "save" | "miss" | "block" | "hit" | "takeaway" | "giveaway"
   | "penalty" | "pp_end" | "period_end" | "shootout";
 
 export interface GameEvent {
@@ -74,11 +75,30 @@ export interface SkaterLine {
   playerId: string;
   goals: number;
   assists: number;
-  shots: number;
+  shots: number;      // shots on goal
   pim: number;
   plusMinus: number;
-  toi: number; // seconds
-  ppg: number;
+  toi: number;        // seconds, all strengths
+  ppg: number;        // power-play goals
+  ppa: number;        // power-play assists
+  shg: number;        // shorthanded goals
+  sha: number;        // shorthanded assists
+  eng: number;        // empty-net goals
+  missed: number;     // shot attempts that missed the net
+  blockedShots: number; // own attempts that were blocked
+  blocks: number;     // opponent shots this player blocked
+  hits: number;
+  takeaways: number;
+  giveaways: number;
+  fow: number;        // faceoffs won
+  fol: number;        // faceoffs lost
+  cf: number;         // on-ice shot attempts for (Corsi), 5v5 only
+  ca: number;         // on-ice shot attempts against, 5v5 only
+  ixg: number;        // individual expected goals from own unblocked attempts
+  evToi: number;
+  ppToi: number;
+  shToi: number;
+  shifts: number;
 }
 
 export interface GoalieLine {
@@ -87,6 +107,10 @@ export interface GoalieLine {
   saves: number;
   goalsAgainst: number;
   toi: number;
+  xga: number;        // expected goals against on shots faced (shot quality only)
+  evSa: number; evSv: number; // even strength
+  ppSa: number; ppSv: number; // while the opponent is on the power play
+  shSa: number; shSv: number; // while the opponent is shorthanded
 }
 
 export interface TeamBox {
@@ -96,6 +120,14 @@ export interface TeamBox {
   ppGoals: number;
   ppOpportunities: number;
   pim: number;
+  attempts: number;   // all shot attempts (Corsi)
+  xg: number;
+  hits: number;
+  blocks: number;
+  takeaways: number;
+  giveaways: number;
+  fow: number;
+  ppToi: number;
   skaters: Record<string, SkaterLine>;
   goalies: Record<string, GoalieLine>;
 }

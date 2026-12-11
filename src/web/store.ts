@@ -1,67 +1,109 @@
-// Save/load the season in the browser. Storage can be missing or full,
-// so every call is guarded and the game keeps working without it.
-// Box scores are packed into arrays on save: a full season with playoffs is
-// ~1,400 games, and plain JSON objects would overflow the ~5 MB storage limit.
+// Saves the league in the browser's IndexedDB, which holds hundreds of MB
+// (localStorage caps out around 5 MB, about one season of box scores).
+//
+// Layout:
+//   "league" store: one record, the Season without its results (rosters, schedule, playoffs...)
+//   "games"  store: one record per finished game, keyed "<leagueId>:<gameId>"
+// Only games not yet written are saved after each sim, so saving stays fast
+// no matter how many seasons pile up.
+// Storage can be missing (private windows, blocked storage): every call is
+// guarded and the game keeps running in memory.
 
-import { newSeason, type Season, type StoredGame, type TeamBox } from "../engine/index.js";
+import { newSeason, type Season, type StoredGame } from "../engine/index.js";
 
-const KEY = "eanhl.season.v2";
-try { localStorage.removeItem("eanhl.season.v1"); } catch { /* storage unavailable */ }
+const DB_NAME = "eanhl";
+const DB_VERSION = 1;
+const saved = new Set<string>(); // game ids already in the DB for the current league
 
-type PackedBox = [string, number, number, number, number, number, (string | number)[][], (string | number)[][]];
+// old localStorage saves from earlier versions are not compatible: clear them
+try { localStorage.removeItem("eanhl.season.v1"); localStorage.removeItem("eanhl.season.v2"); } catch { /* unavailable */ }
 
-function packBox(b: TeamBox): PackedBox {
-  return [b.teamId, b.goals, b.shots, b.ppGoals, b.ppOpportunities, b.pim,
-    Object.values(b.skaters).map((s) => [s.playerId, s.goals, s.assists, s.shots, s.pim, s.plusMinus, s.toi, s.ppg]),
-    Object.values(b.goalies).map((g) => [g.playerId, g.shotsAgainst, g.saves, g.goalsAgainst, g.toi])];
+let dbPromise: Promise<IDBDatabase> | null = null;
+function db(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains("league")) d.createObjectStore("league");
+      if (!d.objectStoreNames.contains("games")) {
+        const g = d.createObjectStore("games", { keyPath: "key" });
+        g.createIndex("league", "league");
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
 }
 
-function unpackBox(p: PackedBox): TeamBox {
-  const [teamId, goals, shots, ppGoals, ppOpportunities, pim, sk, gl] = p;
-  const n = (x: string | number | undefined) => Number(x);
-  return {
-    teamId, goals, shots, ppGoals, ppOpportunities, pim,
-    skaters: Object.fromEntries(sk.map((s) => [s[0], {
-      playerId: String(s[0]), goals: n(s[1]), assists: n(s[2]), shots: n(s[3]), pim: n(s[4]), plusMinus: n(s[5]), toi: n(s[6]), ppg: n(s[7]),
-    }])),
-    goalies: Object.fromEntries(gl.map((g) => [g[0], {
-      playerId: String(g[0]), shotsAgainst: n(g[1]), saves: n(g[2]), goalsAgainst: n(g[3]), toi: n(g[4]),
-    }])),
-  };
-}
+const done = (tx: IDBTransaction) => new Promise<void>((res, rej) => {
+  tx.oncomplete = () => res();
+  tx.onerror = () => rej(tx.error);
+  tx.onabort = () => rej(tx.error);
+});
+const result = <T,>(req: IDBRequest<T>) => new Promise<T>((res, rej) => {
+  req.onsuccess = () => res(req.result);
+  req.onerror = () => rej(req.error);
+});
 
-function packGame(g: StoredGame) {
-  return {
-    ...g,
-    home: packBox(g.home), away: packBox(g.away),
-    // text is only needed for shootout attempts; the UI rebuilds the rest
-    events: g.events.filter((e) => e.type !== "period_end").map((e) => (e.type === "shootout" ? e : { ...e, text: "" })),
-  };
-}
+const leagueId = (s: Season) => `${s.seed}`;
 
-export function loadSeason(): Season | null {
+export async function loadSeason(): Promise<Season | null> {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw);
-    if (s.version !== 2) return null;
-    for (const id of Object.keys(s.results)) {
-      const g = s.results[id];
-      s.results[id] = { ...g, home: unpackBox(g.home), away: unpackBox(g.away) };
-    }
-    return s as Season;
+    const d = await db();
+    const tx = d.transaction(["league", "games"], "readonly");
+    const meta = await result(tx.objectStore("league").get("current")) as Season | undefined;
+    if (!meta || meta.version !== 3) return null;
+    const rows = await result(tx.objectStore("games").index("league").getAll(leagueId(meta))) as { game: StoredGame }[];
+    meta.results = {};
+    saved.clear();
+    for (const r of rows) { meta.results[r.game.id] = r.game; saved.add(r.game.id); }
+    return meta;
   } catch {
     return null;
   }
 }
 
-export function saveSeason(s: Season): boolean {
+/** Writes the league record and any games not saved yet. */
+export async function saveSeason(s: Season): Promise<boolean> {
   try {
-    const packed = { ...s, results: Object.fromEntries(Object.entries(s.results).map(([k, g]) => [k, packGame(g)])) };
-    localStorage.setItem(KEY, JSON.stringify(packed));
+    const d = await db();
+    const tx = d.transaction(["league", "games"], "readwrite");
+    const { results, ...rest } = s;
+    tx.objectStore("league").put({ ...rest, results: {} }, "current");
+    const games = tx.objectStore("games");
+    const fresh = Object.values(results).filter((g) => !saved.has(g.id));
+    for (const g of fresh) games.put({ key: `${leagueId(s)}:${g.id}`, league: leagueId(s), game: g });
+    await done(tx);
+    for (const g of fresh) saved.add(g.id);
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Replaces whatever league is saved with a brand-new one. */
+export async function startLeague(s: Season): Promise<boolean> {
+  try {
+    const d = await db();
+    const tx = d.transaction(["league", "games"], "readwrite");
+    tx.objectStore("games").clear();
+    tx.objectStore("league").delete("current");
+    await done(tx);
+    saved.clear();
+  } catch {
+    return false;
+  }
+  return saveSeason(s);
+}
+
+/** Approximate bytes used by this site's storage, when the browser can tell. */
+export async function storageUsed(): Promise<number | null> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    return est?.usage ?? null;
+  } catch {
+    return null;
   }
 }
 

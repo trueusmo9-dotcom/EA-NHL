@@ -32,7 +32,7 @@ export interface Series {
 export type Phase = "regular" | "playoffs" | "done";
 
 export interface Season {
-  version: 2;
+  version: 3;
   seed: number;
   year: number;
   teams: Team[];
@@ -60,7 +60,7 @@ export function newSeason(seed: number, userTeamId?: string, year = 2027): Seaso
   const teams = generateLeague(seed);
   const schedule = buildSchedule(teams, new Rng(seed + 1));
   return {
-    version: 2, seed, year, teams,
+    version: 3, seed, year, teams,
     userTeamId: userTeamId ?? teams[0]!.id,
     schedule, dayCount: Math.max(...schedule.map((g) => g.day)) + 1,
     currentDay: 0, phase: "regular", results: {}, injuries: {}, goalieLastDay: {},
@@ -372,14 +372,26 @@ export function standings(season: Season): StandingRow[] {
     b.pts - a.pts || a.gp - b.gp || b.rw - a.rw || b.row - a.row || (b.gf - b.ga) - (a.gf - a.ga));
 }
 
-export interface SkaterSeason {
+const SKATER_SUMS = [
+  "ppa", "shg", "sha", "eng", "missed", "blockedShots", "blocks", "hits", "takeaways", "giveaways",
+  "fow", "fol", "cf", "ca", "ixg", "evToi", "ppToi", "shToi", "shifts",
+] as const;
+type SkaterSum = (typeof SKATER_SUMS)[number];
+
+export type SkaterSeason = {
   playerId: string; teamId: string; gp: number; g: number; a: number; pts: number;
   pm: number; pim: number; sog: number; ppg: number; gwg: number; toi: number;
-}
-export interface GoalieSeason {
+} & Record<SkaterSum, number>;
+
+const GOALIE_SUMS = ["xga", "evSa", "evSv", "ppSa", "ppSv", "shSa", "shSv"] as const;
+type GoalieSum = (typeof GOALIE_SUMS)[number];
+
+export type GoalieSeason = {
   playerId: string; teamId: string; gp: number; gs: number; w: number; l: number; otl: number;
   sa: number; sv: number; ga: number; so: number; toi: number;
-}
+} & Record<GoalieSum, number>;
+
+const zeros = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
 
 /** Season totals. `playoff` selects regular-season (false) or playoff (true) games. */
 export function playerStats(season: Season, playoff = false) {
@@ -390,19 +402,27 @@ export function playerStats(season: Season, playoff = false) {
     const gwgId = gameWinningGoal(g);
     for (const box of [g.home, g.away]) {
       for (const s of Object.values(box.skaters)) {
-        const r = sk.get(s.playerId) ?? { playerId: s.playerId, teamId: box.teamId, gp: 0, g: 0, a: 0, pts: 0, pm: 0, pim: 0, sog: 0, ppg: 0, gwg: 0, toi: 0 };
+        const r = sk.get(s.playerId) ?? {
+          playerId: s.playerId, teamId: box.teamId, gp: 0, g: 0, a: 0, pts: 0, pm: 0, pim: 0, sog: 0, ppg: 0, gwg: 0, toi: 0,
+          ...zeros(SKATER_SUMS),
+        };
         r.gp++; r.g += s.goals; r.a += s.assists; r.pts += s.goals + s.assists; r.pm += s.plusMinus;
         r.pim += s.pim; r.sog += s.shots; r.ppg += s.ppg; r.toi += s.toi;
+        for (const k of SKATER_SUMS) r[k] += s[k] ?? 0;
         if (gwgId === s.playerId) r.gwg++;
         sk.set(s.playerId, r);
       }
       const goalies = Object.values(box.goalies).filter((x) => x.toi > 0).sort((a, b) => b.toi - a.toi);
       goalies.forEach((x, i) => {
-        const r = gl.get(x.playerId) ?? { playerId: x.playerId, teamId: box.teamId, gp: 0, gs: 0, w: 0, l: 0, otl: 0, sa: 0, sv: 0, ga: 0, so: 0, toi: 0 };
+        const r = gl.get(x.playerId) ?? {
+          playerId: x.playerId, teamId: box.teamId, gp: 0, gs: 0, w: 0, l: 0, otl: 0, sa: 0, sv: 0, ga: 0, so: 0, toi: 0,
+          ...zeros(GOALIE_SUMS),
+        };
         r.gp++; r.sa += x.shotsAgainst; r.sv += x.saves; r.ga += x.goalsAgainst; r.toi += x.toi;
+        for (const k of GOALIE_SUMS) r[k] += x[k] ?? 0;
         if (i === 0) {
           r.gs++;
-          if (g.winner === box.teamId) r.w++; else if (g.decidedIn === "REG") r.l++; else r.otl++;
+          if (g.winner === box.teamId) r.w++; else if (g.decidedIn === "REG" || g.playoff) r.l++; else r.otl++;
           if (x.goalsAgainst === 0 && goalies.length === 1) r.so++;
         }
         gl.set(x.playerId, r);
@@ -410,6 +430,47 @@ export function playerStats(season: Season, playoff = false) {
     }
   }
   return { skaters: sk, goalies: gl };
+}
+
+export interface TeamTotals {
+  teamId: string; gp: number;
+  gf: number; ga: number; sf: number; sa: number; cf: number; ca: number; xgf: number; xga: number;
+  hits: number; hitsAgainst: number; blocks: number; takeaways: number; giveaways: number;
+  fow: number; fol: number; ppg: number; ppo: number; pkga: number; pko: number; ppToi: number; pim: number;
+}
+
+/** Team-level totals for and against (regular season or playoffs). */
+export function teamTotals(season: Season, playoff = false): Map<string, TeamTotals> {
+  const m = new Map<string, TeamTotals>(season.teams.map((t) => [t.id, {
+    teamId: t.id, gp: 0, gf: 0, ga: 0, sf: 0, sa: 0, cf: 0, ca: 0, xgf: 0, xga: 0, hits: 0, hitsAgainst: 0,
+    blocks: 0, takeaways: 0, giveaways: 0, fow: 0, fol: 0, ppg: 0, ppo: 0, pkga: 0, pko: 0, ppToi: 0, pim: 0,
+  }]));
+  for (const g of Object.values(season.results)) {
+    if (!!g.playoff !== playoff) continue;
+    for (const [b, o] of [[g.home, g.away], [g.away, g.home]] as const) {
+      const r = m.get(b.teamId)!;
+      r.gp++; r.gf += b.goals; r.ga += o.goals; r.sf += b.shots; r.sa += o.shots;
+      r.cf += b.attempts ?? 0; r.ca += o.attempts ?? 0; r.xgf += b.xg ?? 0; r.xga += o.xg ?? 0;
+      r.hits += b.hits ?? 0; r.hitsAgainst += o.hits ?? 0; r.blocks += b.blocks ?? 0;
+      r.takeaways += b.takeaways ?? 0; r.giveaways += b.giveaways ?? 0; r.fow += b.fow ?? 0; r.fol += o.fow ?? 0;
+      r.ppg += b.ppGoals; r.ppo += b.ppOpportunities; r.pkga += o.ppGoals; r.pko += o.ppOpportunities;
+      r.ppToi += b.ppToi ?? 0; r.pim += b.pim;
+    }
+  }
+  return m;
+}
+
+/** Every game a player appeared in, oldest first, with his line from that game. */
+export function gameLog(season: Season, playerId: string) {
+  const out: { game: StoredGame; teamId: string; oppId: string; home: boolean;
+    skater?: TeamBox["skaters"][string]; goalie?: TeamBox["goalies"][string] }[] = [];
+  for (const g of Object.values(season.results)) {
+    for (const [b, o, home] of [[g.home, g.away, true], [g.away, g.home, false]] as const) {
+      const sk = b.skaters[playerId], gl = b.goalies[playerId];
+      if (sk || (gl && gl.toi > 0)) out.push({ game: g, teamId: b.teamId, oppId: o.teamId, home, skater: sk, goalie: gl });
+    }
+  }
+  return out.sort((a, b) => a.game.day - b.game.day);
 }
 
 /** Scorer of the goal that put the winner ahead for good (none for shootouts). */

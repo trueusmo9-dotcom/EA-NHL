@@ -53,6 +53,7 @@ function skater(rng: Rng, pos: Position, level: number): SkaterRatings {
     passing: clampR(level + v()),
     skating: clampR(level + v()),
     defense: clampR(level + (isD ? 8 : -4) + v()),
+    faceoffs: clampR(pos === "C" ? level + 4 + rng.normal(0, 9) : isD ? 25 + rng.normal(0, 5) : level - 12 + rng.normal(0, 8)),
     physical: clampR(level + (isD ? 4 : -2) + v()),
     discipline: clampR(55 + rng.normal(0, 12)),
     endurance: clampR(level + rng.normal(0, 9)),

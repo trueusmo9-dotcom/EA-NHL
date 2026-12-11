@@ -39,6 +39,9 @@ interface TeamState {
   onIce: string[];
   goalieIn: boolean;
   goalieId: string;
+  /** Ticks of puck possession after a faceoff win or takeaway (boosts attempts). */
+  poss: number;
+  prevOnIce: Set<string>;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -52,6 +55,8 @@ export class GameSim {
   private period = 1;
   private time = 0;
   private playoff: boolean;
+  /** A stoppage happened: the next tick starts with a faceoff. */
+  private faceoffPending = true;
 
   constructor(home: Team, away: Team, opts: GameOptions = {}) {
     this.rng = new Rng(opts.seed ?? Math.floor(Math.random() * 2 ** 32));
@@ -69,16 +74,26 @@ export class GameSim {
     const skaters: Record<string, SkaterLine> = {};
     for (const id of dressed) {
       if (!players.get(id)?.skater) throw new Error(`${team.abbrev}: ${id} is not a skater on the roster`);
-      skaters[id] = { playerId: id, goals: 0, assists: 0, shots: 0, pim: 0, plusMinus: 0, toi: 0, ppg: 0 };
+      skaters[id] = {
+        playerId: id, goals: 0, assists: 0, shots: 0, pim: 0, plusMinus: 0, toi: 0,
+        ppg: 0, ppa: 0, shg: 0, sha: 0, eng: 0, missed: 0, blockedShots: 0, blocks: 0, hits: 0,
+        takeaways: 0, giveaways: 0, fow: 0, fol: 0, cf: 0, ca: 0, ixg: 0, evToi: 0, ppToi: 0, shToi: 0, shifts: 0,
+      };
     }
     const goalies: Record<string, GoalieLine> = {};
     for (const id of [lu.startingGoalie, lu.backupGoalie]) {
       if (!players.get(id)?.goalie) throw new Error(`${team.abbrev}: ${id} is not a goalie on the roster`);
-      goalies[id] = { playerId: id, shotsAgainst: 0, saves: 0, goalsAgainst: 0, toi: 0 };
+      goalies[id] = {
+        playerId: id, shotsAgainst: 0, saves: 0, goalsAgainst: 0, toi: 0, xga: 0,
+        evSa: 0, evSv: 0, ppSa: 0, ppSv: 0, shSa: 0, shSv: 0,
+      };
     }
     return {
       team, players,
-      box: { teamId: team.id, goals: 0, shots: 0, ppGoals: 0, ppOpportunities: 0, pim: 0, skaters, goalies },
+      box: {
+        teamId: team.id, goals: 0, shots: 0, ppGoals: 0, ppOpportunities: 0, pim: 0,
+        attempts: 0, xg: 0, hits: 0, blocks: 0, takeaways: 0, giveaways: 0, fow: 0, ppToi: 0, skaters, goalies,
+      },
       energy: new Map(dressed.map((id) => [id, 100])),
       penalties: [],
       line: 0, pair: 0, fShift: 0, dShift: 0,
@@ -87,6 +102,8 @@ export class GameSim {
       onIce: [],
       goalieIn: true,
       goalieId: lu.startingGoalie,
+      poss: 0,
+      prevOnIce: new Set(),
     };
   }
 
@@ -120,6 +137,7 @@ export class GameSim {
       ts.fShift = 0; ts.dShift = 0;
       ts.line = 0; ts.pair = 0;
     }
+    this.faceoffPending = true;
     for (this.time = 0; this.time < length; this.time += T.tickSeconds) {
       this.tick(length, overtime);
       if (overtime && this.home.box.goals !== this.away.box.goals) break; // sudden death
@@ -141,6 +159,16 @@ export class GameSim {
 
     this.updateDeployment(this.home, this.away, dt, overtime);
     this.updateDeployment(this.away, this.home, dt, overtime);
+    for (const ts of [this.home, this.away]) {
+      for (const id of ts.onIce) if (!ts.prevOnIce.has(id)) ts.box.skaters[id]!.shifts++;
+      ts.prevOnIce = new Set(ts.onIce);
+    }
+
+    if (this.faceoffPending) { this.faceoff(); this.faceoffPending = false; }
+    else if (this.rng.chance(T.stoppageRate)) this.faceoffPending = true; // icing, offside, puck out
+
+    // physical play and puck battles
+    for (const [ts, opp] of [[this.home, this.away], [this.away, this.home]] as const) this.puckBattles(ts, opp);
 
     // penalties
     for (const [ts, opp] of [[this.home, this.away], [this.away, this.home]] as const) {
@@ -151,14 +179,20 @@ export class GameSim {
     const order = this.rng.chance(0.5) ? [this.home, this.away] : [this.away, this.home];
     for (const att of order) {
       const def = att === this.home ? this.away : this.home;
-      if (this.rng.chance(this.attemptRate(att, def, overtime, remaining))) {
+      const boost = att.poss > 0 ? T.possessionBoost : 1;
+      if (this.rng.chance(this.attemptRate(att, def, overtime, remaining) * boost)) {
         const scored = this.resolveAttempt(att, def, false);
         if (scored) { this.forceChange(); break; }
       }
     }
 
-    // clocks: penalties, TOI, fatigue
+    // clocks: penalties, TOI (by strength), fatigue
+    const str = new Map([[this.home, this.strengthOf(this.home, this.away, overtime)], [this.away, this.strengthOf(this.away, this.home, overtime)]]);
     for (const ts of [this.home, this.away]) {
+      if (ts.poss > 0) ts.poss--;
+      const k = str.get(ts) === "PP" ? "ppToi" : str.get(ts) === "SH" ? "shToi" : "evToi";
+      for (const id of ts.onIce) ts.box.skaters[id]![k] += dt;
+      if (k === "ppToi") ts.box.ppToi += dt;
       const serving = Math.min(2, ts.penalties.length);
       for (let i = 0; i < serving; i++) ts.penalties[i]!.remaining -= dt;
       ts.penalties = ts.penalties.filter((p) => p.remaining > 0);
@@ -287,6 +321,7 @@ export class GameSim {
     ts.box.skaters[offender]!.pim += 2;
     ts.box.pim += 2;
     opp.box.ppOpportunities += 1;
+    this.faceoffPending = true;
     const name = ts.players.get(offender)!.name;
     this.log({ type: "penalty", team: ts.team.id, playerId: offender, text: `${ts.team.abbrev} penalty: ${name}, 2 min` });
   }
@@ -332,13 +367,30 @@ export class GameSim {
     const sp = att.players.get(shooter)!;
     const shoot = sp.skater!.shooting * this.effectiveness(att, shooter);
     const oppDef = this.avg(def, (r) => r.defense, true);
+    const ot = this.period > 3;
+    const sl = att.box.skaters[shooter]!;
+
+    // every attempt counts toward Corsi (on-ice, 5v5 only)
+    att.box.attempts++;
+    if (this.is5v5(ot)) {
+      for (const id of att.onIce) att.box.skaters[id]!.cf++;
+      for (const id of def.onIce) def.box.skaters[id]!.ca++;
+    }
 
     if (!isRebound) {
       if (this.rng.chance(T.blockChance * Math.exp(0.5 * rel(oppDef)))) {
-        this.log({ type: "block", team: def.team.id, playerId: shooter, text: `${sp.name} shot blocked` });
+        const blocker = this.rng.weighted(def.onIce, def.onIce.map((id) => {
+          const p = def.players.get(id)!;
+          return (p.skater!.defense / 50) * (p.position === "D" ? 2 : 1);
+        }));
+        def.box.skaters[blocker]!.blocks++;
+        def.box.blocks++;
+        sl.blockedShots++;
+        this.log({ type: "block", team: def.team.id, playerId: blocker, text: `${sp.name} shot blocked` });
         return false;
       }
       if (this.rng.chance(T.missChance * Math.exp(-0.6 * rel(shoot)))) {
+        sl.missed++;
         this.log({ type: "miss", team: att.team.id, playerId: shooter, text: `${sp.name} misses the net` });
         return false;
       }
@@ -346,26 +398,33 @@ export class GameSim {
 
     // on net
     att.box.shots++;
-    att.box.skaters[shooter]!.shots++;
+    sl.shots++;
     const goalie = def.goalieIn ? def.players.get(def.goalieId)! : null;
-    if (goalie) def.box.goalies[def.goalieId]!.shotsAgainst++;
+    const strength = this.strengthOf(att, def, ot);
+    const gl = goalie ? def.box.goalies[def.goalieId]! : null;
+    if (gl) {
+      gl.shotsAgainst++;
+      if (strength === "PP") gl.ppSa++; else if (strength === "SH") gl.shSa++; else gl.evSa++;
+    }
 
-    let pGoal: number;
+    // shot quality with an average goalie = expected goals (xG); the real goalie then applies
+    let xg: number, pGoal: number;
     if (!goalie) {
-      pGoal = T.emptyNetGoalChance;
+      xg = pGoal = T.emptyNetGoalChance;
     } else {
       const mates = att.onIce.filter((id) => id !== shooter);
       const bestPass = Math.max(...mates.map((id) => att.players.get(id)!.skater!.passing * this.effectiveness(att, id)));
-      const g = goalie.goalie!.goaltending;
-      const ot = this.period > 3;
       const ratio = this.skaterCount(att, def, ot) / this.skaterCount(def, att, ot);
-      pGoal = T.baseGoalChance * Math.exp(
-        T.shooterWeight * rel(shoot) + T.passerWeight * rel(bestPass)
-        - T.defenceWeight * rel(oppDef) - T.goalieWeight * rel(g),
+      xg = T.baseGoalChance * Math.exp(
+        T.shooterWeight * rel(shoot) + T.passerWeight * rel(bestPass) - T.defenceWeight * rel(oppDef),
       ) * Math.pow(def.goalieIn && att.goalieIn ? ratio : 1, T.manpowerQualityExp)
         * (isRebound ? T.reboundQuality : 1);
-      pGoal = clamp(pGoal, 0.005, 0.6);
+      xg = clamp(xg, 0.005, 0.6);
+      pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending)), 0.005, 0.6);
     }
+    sl.ixg += xg;
+    att.box.xg += xg;
+    if (gl) gl.xga += xg;
 
     if (this.rng.chance(pGoal)) {
       this.scoreGoal(att, def, shooter);
@@ -373,12 +432,55 @@ export class GameSim {
     }
 
     if (goalie) {
-      def.box.goalies[def.goalieId]!.saves++;
+      gl!.saves++;
+      if (strength === "PP") gl!.ppSv++; else if (strength === "SH") gl!.shSv++; else gl!.evSv++;
       this.log({ type: "save", team: def.team.id, playerId: shooter, goalieId: def.goalieId, text: `${sp.name} shot, saved by ${goalie.name}` });
       const reboundP = T.reboundChance * Math.exp(-0.6 * rel(goalie.goalie!.rebound));
       if (!isRebound && this.rng.chance(reboundP)) return this.resolveAttempt(att, def, true);
+      if (this.rng.chance(T.saveFreezeChance)) this.faceoffPending = true;
     }
     return false;
+  }
+
+  private is5v5(ot: boolean): boolean {
+    return !ot && this.home.goalieIn && this.away.goalieIn
+      && this.skaterCount(this.home, this.away, ot) === 5 && this.skaterCount(this.away, this.home, ot) === 5;
+  }
+
+  /** Faceoff between the best available draw-takers on the ice; the winner gets possession. */
+  private faceoff() {
+    const taker = (ts: TeamState) => ts.onIce.reduce((best, id) =>
+      ts.players.get(id)!.skater!.faceoffs > ts.players.get(best)!.skater!.faceoffs ? id : best, ts.onIce[0]!);
+    if (!this.home.onIce.length || !this.away.onIce.length) return;
+    const h = taker(this.home), a = taker(this.away);
+    const fh = this.home.players.get(h)!.skater!.faceoffs, fa = this.away.players.get(a)!.skater!.faceoffs;
+    const pHome = clamp(0.5 + T.faceoffHomeEdge + (fh - fa) / 160, 0.3, 0.7);
+    const [win, lose, w, l] = this.rng.chance(pHome) ? [this.home, this.away, h, a] : [this.away, this.home, a, h];
+    win.box.skaters[w]!.fow++; win.box.fow++;
+    lose.box.skaters[l]!.fol++;
+    win.poss = T.faceoffPossessionTicks;
+    lose.poss = 0;
+  }
+
+  /** Hits, takeaways and giveaways for one team this tick. */
+  private puckBattles(ts: TeamState, opp: TeamState) {
+    if (!ts.onIce.length) return;
+    const pick = (f: (r: NonNullable<Player["skater"]>) => number) =>
+      this.rng.weighted(ts.onIce, ts.onIce.map((id) => Math.max(1, f(ts.players.get(id)!.skater!))));
+    if (this.rng.chance(T.hitRate * Math.exp(0.8 * rel(this.avg(ts, (r) => r.physical))))) {
+      const id = pick((r) => r.physical ** 2);
+      ts.box.skaters[id]!.hits++; ts.box.hits++;
+    }
+    if (this.rng.chance(T.takeawayRate * Math.exp(0.6 * rel(this.avg(ts, (r) => (r.defense + r.skating) / 2))))) {
+      const id = pick((r) => ((r.defense + r.skating) / 2) ** 2);
+      ts.box.skaters[id]!.takeaways++; ts.box.takeaways++;
+      ts.poss = 1; opp.poss = 0;
+    }
+    if (this.rng.chance(T.giveawayRate * Math.exp(-0.6 * rel(this.avg(ts, (r) => r.passing))))) {
+      const id = pick((r) => (110 - r.passing) ** 2);
+      ts.box.skaters[id]!.giveaways++; ts.box.giveaways++;
+      opp.poss = 1; ts.poss = 0;
+    }
   }
 
   private scoreGoal(att: TeamState, def: TeamState, shooter: string) {
@@ -401,6 +503,11 @@ export class GameSim {
     s.goals++;
     for (const a of assists) att.box.skaters[a]!.assists++;
     if (def.goalieIn) def.box.goalies[def.goalieId]!.goalsAgainst++;
+
+    if (!def.goalieIn) s.eng++;
+    if (strength === "PP") for (const a of assists) att.box.skaters[a]!.ppa++;
+    if (strength === "SH") { s.shg++; for (const a of assists) att.box.skaters[a]!.sha++; }
+    this.faceoffPending = true;
 
     if (strength === "PP") {
       att.box.ppGoals++;

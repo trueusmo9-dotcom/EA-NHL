@@ -12,6 +12,7 @@ const firstSeed = Number(process.argv[3] ?? 42);
 
 let games = 0, goals = 0, shots = 0, ppg = 0, ppo = 0, otGames = 0, soGames = 0, homeWins = 0;
 let injuries = 0, backupStarts = 0, teamSeasons = 0;
+let fo = 0, hits = 0, blocks = 0, tk = 0, gv = 0, att = 0, xg = 0;
 let last!: Season;
 
 for (let s = 0; s < seasons; s++) {
@@ -30,6 +31,7 @@ for (let s = 0; s < seasons; s++) {
     if (g.decidedIn !== "REG") otGames++;
     if (g.decidedIn === "SO") soGames++;
     if (g.winner === g.home.teamId) homeWins++;
+    for (const b of [g.home, g.away]) { fo += b.fow; hits += b.hits; blocks += b.blocks; tk += b.takeaways; gv += b.giveaways; att += b.attempts; xg += b.xg; }
   }
   const gs = playerStats(season).goalies;
   for (const t of season.teams) {
@@ -54,6 +56,13 @@ row("PP %", pct(ppg / ppo), "20 – 22%");
 row("Games past regulation", pct(otGames / games), "21 – 24%");
 row("  ...decided in shootout", pct(soGames / Math.max(1, otGames)), "30 – 40%");
 row("Home win %", pct(homeWins / games), "53 – 55%");
+row("Shot attempts (Corsi) / team", (att / games / 2).toFixed(1), "55 – 60");
+row("Expected goals / team", (xg / games / 2).toFixed(2), "~ goals");
+row("Faceoffs / game", (fo / games).toFixed(1), "55 – 60");
+row("Hits / team / game", (hits / games / 2).toFixed(1), "20 – 24");
+row("Blocked shots / team / game", (blocks / games / 2).toFixed(1), "13 – 16");
+row("Takeaways / team / game", (tk / games / 2).toFixed(1), "5 – 7");
+row("Giveaways / team / game", (gv / games / 2).toFixed(1), "7 – 9");
 row("Backup goalie starts / team", (backupStarts / teamSeasons).toFixed(1), "18 – 28");
 row("Injuries / team / season", (injuries / teamSeasons).toFixed(1), "8 – 15 (approx.)");
 
