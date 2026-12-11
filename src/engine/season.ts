@@ -4,7 +4,7 @@
 
 import { Rng } from "./rng.js";
 import { simulateGame } from "./gameSim.js";
-import { autoLineup, generateLeague, makePlayer } from "./generate.js";
+import { autoLineup, generateLeague, makePlayer, repairLineup } from "./generate.js";
 import type { GameEvent, GameResult, Player, Team, TeamBox } from "./types.js";
 
 // ------------------------------------------------------------------- types
@@ -167,12 +167,16 @@ function ensureHealthyRoster(season: Season, team: Team, rng: Rng) {
 /** Sets tonight's lineup: healthy players only, plus goalie rotation. */
 function prepareTeam(season: Season, team: Team, day: number, playoff: boolean, rng: Rng) {
   ensureHealthyRoster(season, team, rng);
-  const lu = autoLineup(team.players, injuredSet(season));
+  const out = injuredSet(season);
+  const auto = team.settings?.autoLines ?? true;
+  // the GM's own lines are kept (and stay saved); only tonight's copy gets injury fill-ins
+  if (auto) team.lineup = autoLineup(team.players, out);
+  const lu = auto ? team.lineup : repairLineup(team.lineup, team.players, out);
   // starter rests on the second night of a back-to-back, plus the occasional rest day
   const playedYesterday = season.goalieLastDay[lu.startingGoalie] === day - 1;
-  const rest = playoff ? false : playedYesterday ? rng.chance(0.85) : rng.chance(0.08);
-  if (rest) [lu.startingGoalie, lu.backupGoalie] = [lu.backupGoalie, lu.startingGoalie];
-  team.lineup = lu;
+  const rotate = (team.settings?.goalies ?? "rotate") === "rotate";
+  const rest = playoff || !rotate ? false : playedYesterday ? rng.chance(0.85) : rng.chance(0.08);
+  team.tonight = rest ? { ...lu, startingGoalie: lu.backupGoalie, backupGoalie: lu.startingGoalie } : lu;
 }
 
 function rollInjuries(season: Season, team: Team, box: TeamBox, rng: Rng) {
@@ -196,7 +200,7 @@ function playGame(season: Season, id: string, day: number, homeId: string, awayI
   prepareTeam(season, home, day, !!playoff, rng);
   prepareTeam(season, away, day, !!playoff, rng);
   const seed = (season.seed * 1_000_003 + day * 7919 + Number(id.replace(/\D/g, "")) * 104729) >>> 0;
-  const r = simulateGame(home, away, { seed, playoff: !!playoff });
+  const r = simulateGame({ ...home, lineup: home.tonight! }, { ...away, lineup: away.tonight! }, { seed, playoff: !!playoff });
   const stored: StoredGame = {
     id, day, home: r.home, away: r.away, winner: r.winner, decidedIn: r.decidedIn,
     events: r.events.filter((e) => KEEP_EVENTS.has(e.type)),

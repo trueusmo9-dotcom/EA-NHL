@@ -6,6 +6,7 @@ import {
 import { freshSeason, loadSeason, saveSeason, startLeague, storageUsed } from "./store";
 import { BoxScore, Home, Leaders, Playoffs, Roster, Schedule, Standings } from "./views";
 import { PlayerPage, Stats } from "./stats";
+import { Lines } from "./lines";
 
 export interface Ctx {
   season: Season;
@@ -20,7 +21,7 @@ export interface Ctx {
 
 const TABS = [
   ["home", "Home"], ["standings", "Standings"], ["schedule", "Schedule"],
-  ["playoffs", "Playoffs"], ["roster", "Roster"], ["stats", "Stats"], ["leaders", "Leaders"],
+  ["playoffs", "Playoffs"], ["lines", "Lines"], ["roster", "Roster"], ["stats", "Stats"], ["leaders", "Leaders"],
 ] as const;
 
 const readHash = () => location.hash.replace(/^#/, "") || "home";
@@ -69,6 +70,8 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   /* eslint-enable react-hooks/exhaustive-deps */
 
   const go = (h: string) => { location.hash = h; };
+  /** Save after an edit (lines, settings) and refresh the screens. */
+  const commit = async () => { setVersion((v) => v + 1); setSaveFailed(!(await saveSeason(season))); };
   const ctx: Ctx = { season, teams, players, table, stats, version, go };
 
   /** Sim day by day until `done` says stop, keeping the page responsive. */
@@ -106,6 +109,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   else if (route === "schedule") view = <Schedule ctx={ctx} />;
   else if (route === "playoffs") view = <Playoffs ctx={ctx} />;
   else if (route === "roster") view = <Roster ctx={ctx} />;
+  else if (route === "lines") view = <Lines ctx={ctx} commit={commit} />;
   else if (route === "stats") view = <Stats ctx={ctx} />;
   else if (route === "leaders") view = <Leaders ctx={ctx} />;
   else view = <Home ctx={ctx} />;

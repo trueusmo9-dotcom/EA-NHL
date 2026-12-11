@@ -35,7 +35,7 @@ export const TUNING = {
   /** Attempt-rate multiplier = (mySkaters / oppSkaters) ^ this. */
   manpowerAttemptExp: 2.4,
   /** Goal-chance multiplier = (mySkaters / oppSkaters) ^ this. */
-  manpowerQualityExp: 1.65,
+  manpowerQualityExp: 1.95,
   /** Minor penalties per team per tick (scaled by on-ice discipline). */
   basePenaltyRate: 0.0043,
   minorSeconds: 120,
@@ -66,6 +66,13 @@ export const TUNING = {
   defenceShiftSeconds: 50,
   forwardLineShare: [0.31, 0.28, 0.23, 0.18],
   defencePairShare: [0.40, 0.33, 0.27],
+  deployments: {
+    "balanced":  { f: [0.27, 0.26, 0.25, 0.22], d: [0.36, 0.33, 0.31] },
+    "standard":  { f: [0.31, 0.28, 0.23, 0.18], d: [0.40, 0.33, 0.27] },
+    "top-heavy": { f: [0.36, 0.30, 0.21, 0.13], d: [0.45, 0.33, 0.22] },
+  },
+  /** Seconds into a power play / penalty kill before unit 2 takes over. */
+  unit1Seconds: 70,
   /** Energy lost per second on ice for endurance 50 (0–100 scale). */
   fatiguePerSecond: 0.09,
   recoveryPerSecond: 0.06,

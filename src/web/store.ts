@@ -49,6 +49,8 @@ const result = <T,>(req: IDBRequest<T>) => new Promise<T>((res, rej) => {
 const leagueId = (s: Season) => `${s.seed}`;
 
 export async function loadSeason(): Promise<Season | null> {
+  // ask the browser to keep this site's data even when the disk gets full
+  try { await navigator.storage?.persist?.(); } catch { /* not supported */ }
   try {
     const d = await db();
     const tx = d.transaction(["league", "games"], "readonly");

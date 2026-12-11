@@ -98,12 +98,16 @@ export function autoLineup(players: Player[], unavailable: ReadonlySet<string> =
     return p?.id;
   };
 
-  // fill slots in order of importance, strict positions first
+  // pass 1: every slot gets the best player at its exact position, top lines first
   const fw: (string | undefined)[][] = [[], [], [], []];
   const dp: (string | undefined)[][] = [[], [], []];
   for (let i = 0; i < 4; i++) {
-    fw[i]![1] = take(PREF.C); fw[i]![0] = take(PREF.LW); fw[i]![2] = take(PREF.RW);
-    if (i < 3) { dp[i]![0] = take(PREF.D); dp[i]![1] = take(PREF.D); }
+    fw[i]![1] = take(["C"]); fw[i]![0] = take(["LW"]); fw[i]![2] = take(["RW"]);
+    if (i < 3) { dp[i]![0] = take(["D"]); dp[i]![1] = take(["D"]); }
+  }
+  // pass 2: a team short at one forward position plays someone off his natural side
+  for (let i = 0; i < 4; i++) {
+    fw[i]![1] ??= take(PREF.C); fw[i]![0] ??= take(PREF.LW); fw[i]![2] ??= take(PREF.RW);
   }
   // any empty slot (team short at a position group) takes the best skater left
   const anySkater: Position[] = ["C", "LW", "RW", "D"];
@@ -120,10 +124,59 @@ export function autoLineup(players: Player[], unavailable: ReadonlySet<string> =
   const dressedD = defencePairs.flat().map((id) => byId.get(id)!);
   const off = (p: Player) => p.skater!.shooting + p.skater!.passing;
   const def = (p: Player) => p.skater!.defense + p.skater!.skating;
-  const ppUnit = [...[...dressedF].sort((a, b) => off(b) - off(a)).slice(0, 4), [...dressedD].sort((a, b) => off(b) - off(a))[0]!].map((p) => p.id);
-  const pkUnit = [...[...dressedF].sort((a, b) => def(b) - def(a)).slice(0, 2), ...[...dressedD].sort((a, b) => def(b) - def(a)).slice(0, 2)].map((p) => p.id);
+  const fOff = [...dressedF].sort((a, b) => off(b) - off(a)), dOff = [...dressedD].sort((a, b) => off(b) - off(a));
+  const fDef = [...dressedF].sort((a, b) => def(b) - def(a)), dDef = [...dressedD].sort((a, b) => def(b) - def(a));
+  const ppUnit = [...fOff.slice(0, 4), dOff[0]!].map((p) => p.id);
+  const ppUnit2 = [...fOff.slice(4, 8), dOff[1]!].map((p) => p.id);
+  const pkUnit = [...fDef.slice(0, 2), ...dDef.slice(0, 2)].map((p) => p.id);
+  const pkUnit2 = [...fDef.slice(2, 4), ...dDef.slice(2, 4)].map((p) => p.id);
 
-  return { forwardLines, defencePairs, startingGoalie: goalies[0]!.id, backupGoalie: goalies[1]!.id, ppUnit, pkUnit };
+  return {
+    forwardLines, defencePairs, startingGoalie: goalies[0]!.id, backupGoalie: goalies[1]!.id,
+    ppUnit, pkUnit, ppUnit2, pkUnit2,
+  };
+}
+
+export const DEFAULT_SETTINGS = { autoLines: true, deployment: "standard", goalies: "rotate" } as const;
+
+/**
+ * Keeps a GM's lines but swaps out anyone injured (or no longer on the roster)
+ * for the best healthy extra, preferring the same position group.
+ */
+export function repairLineup(lu: Lineup, players: Player[], unavailable: ReadonlySet<string>): Lineup {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const ok = (id: string) => byId.has(id) && !unavailable.has(id);
+  const out: Lineup = JSON.parse(JSON.stringify(lu));
+  const dressed = new Set([...out.forwardLines.flat(), ...out.defencePairs.flat()].filter(ok));
+  const extras = players.filter((p) => p.skater && !dressed.has(p.id) && !unavailable.has(p.id))
+    .sort((a, b) => overall(b) - overall(a));
+  const replace = (id: string): string => {
+    if (ok(id)) return id;
+    const wasD = byId.get(id)?.position === "D";
+    const i = Math.max(0, extras.findIndex((p) => (p.position === "D") === wasD));
+    const sub = extras.splice(i, 1)[0];
+    if (!sub) throw new Error("Not enough healthy players to dress a lineup");
+    dressed.add(sub.id);
+    return sub.id;
+  };
+  out.forwardLines = out.forwardLines.map((l) => l.map(replace) as [string, string, string]);
+  out.defencePairs = out.defencePairs.map((l) => l.map(replace) as [string, string]);
+  // special teams: drop anyone not dressed, refill from dressed players not already in the unit
+  const all = [...out.forwardLines.flat(), ...out.defencePairs.flat()].map((id) => byId.get(id)!);
+  const fix = (unit: string[] | undefined, n: number, score: (p: Player) => number) => {
+    const keep = (unit ?? []).filter((id) => dressed.has(id) && ok(id));
+    for (const p of [...all].sort((a, b) => score(b) - score(a))) if (keep.length < n && !keep.includes(p.id)) keep.push(p.id);
+    return keep.slice(0, n);
+  };
+  const off = (p: Player) => p.skater!.shooting + p.skater!.passing;
+  const def = (p: Player) => p.skater!.defense + p.skater!.skating;
+  out.ppUnit = fix(out.ppUnit, 5, off); out.ppUnit2 = fix(out.ppUnit2, 5, off);
+  out.pkUnit = fix(out.pkUnit, 4, def); out.pkUnit2 = fix(out.pkUnit2, 4, def);
+  // goalies
+  const gs = players.filter((p) => p.goalie && !unavailable.has(p.id)).sort((a, b) => overall(b) - overall(a));
+  if (!ok(out.startingGoalie)) out.startingGoalie = gs.find((g) => g.id !== out.backupGoalie)!.id;
+  if (!ok(out.backupGoalie) || out.backupGoalie === out.startingGoalie) out.backupGoalie = gs.find((g) => g.id !== out.startingGoalie)!.id;
+  return out;
 }
 
 export function generateTeam(

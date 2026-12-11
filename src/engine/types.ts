@@ -39,8 +39,22 @@ export interface Lineup {
   defencePairs: [string, string][];         // 3 pairs
   startingGoalie: string;
   backupGoalie: string;
-  ppUnit: string[];  // 5 skater ids (power play unit 1)
-  pkUnit: string[];  // 4 skater ids (penalty kill unit 1)
+  ppUnit: string[];   // 5 skater ids (power play unit 1)
+  pkUnit: string[];   // 4 skater ids (penalty kill unit 1)
+  ppUnit2?: string[]; // 5 skater ids (power play unit 2)
+  pkUnit2?: string[]; // 4 skater ids (penalty kill unit 2)
+}
+
+/** How ice time is spread across forward lines and defence pairs. */
+export type Deployment = "balanced" | "standard" | "top-heavy";
+
+/** Coaching settings a GM controls. */
+export interface TeamSettings {
+  /** true = the coach rebuilds lines before every game; false = keep the GM's lines. */
+  autoLines: boolean;
+  deployment: Deployment;
+  /** "rotate": backup starts most back-to-backs; "starter": starter plays unless hurt. */
+  goalies: "rotate" | "starter";
 }
 
 export interface Team {
@@ -51,6 +65,9 @@ export interface Team {
   division: string;
   players: Player[];
   lineup: Lineup;
+  settings?: TeamSettings;
+  /** The lineup actually used in the most recent game (after injuries and goalie rest). */
+  tonight?: Lineup;
 }
 
 // ---------- game output ----------

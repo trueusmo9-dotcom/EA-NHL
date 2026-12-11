@@ -2,7 +2,7 @@
 
 A hockey management sim in the spirit of Football Manager / Hockey Legacy Manager, built as a web app.
 
-**Current stage:** v0.4, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface. Deep stat tracking (faceoffs, hits, blocks, takeaways/giveaways, Corsi, expected goals, GSAx, TOI by strength) feeds a Stats tab and player profile pages with game logs. Saves live in IndexedDB.
+**Current stage:** v0.5, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface. Deep stat tracking (faceoffs, hits, blocks, takeaways/giveaways, Corsi, expected goals, GSAx, TOI by strength) feeds a Stats tab and player profile pages with game logs. Saves live in IndexedDB. A Lines tab lets you set lines, pairs, goalies and PP1/PP2/PK1/PK2 units, plus ice-time and goalie-usage plans.
 
 ## Quick start
 
@@ -27,6 +27,7 @@ src/engine/        pure TypeScript, no Node/browser deps (runs in the web app as
   rng.ts           seedable RNG (any game is replayable from its seed)
   season.ts        schedule, playoffs, injuries, standings, stat totals, game logs
 src/web/           React web interface (Home, Standings, Schedule, Playoffs, Roster, Stats, Leaders, player pages)
+  lines.tsx        line editor (click-to-swap and mouse drag)
   store.ts         IndexedDB save/load (one record per game, only new games written)
 src/cli/           command-line tools for testing and calibration
 ```
@@ -66,7 +67,7 @@ Ratings run 1–99, with 50 = an average NHL regular.
 
 ## Known gaps / next steps (toward HLM-style depth)
 
-- Line editor, tactics, and PP/PK unit control for your team
+- Tactics (forecheck, aggression) and line matching
 - Contracts, salary cap, trades with AI GMs, free agency
 - Multi-season careers: aging, development/potential, draft and prospects, retirements, awards, history
 - Coaching staff and scouting

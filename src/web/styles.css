@@ -159,3 +159,31 @@ tr.cut td { border-bottom: 3px solid var(--red) }
 .strip { display: flex; align-items: flex-end; gap: 2px; height: 80px; margin: 6px 0 4px }
 .strip a { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0 }
 .foot { margin-top: 40px; text-align: center }
+
+/* ---------- line editor ---------- */
+.settings { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 12px }
+.settings label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.settings select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 0 10px }
+.msg { min-height: 24px; font-weight: 600; margin: 8px 0 12px }
+.lgrid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)) }
+.lrow { display: grid; grid-template-columns: 78px repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; align-items: stretch }
+.lrow.two { grid-template-columns: 78px repeat(2, minmax(0, 1fr)) }
+.lh { font-family: var(--head); font-weight: 700; font-size: 18px; display: flex; flex-direction: column; justify-content: center }
+.lh small, .uh small { font-family: "Barlow", sans-serif; font-weight: 500; font-size: 12px; color: var(--muted) }
+.uh { display: block; font-family: var(--head); font-size: 18px; margin: 4px 0 6px }
+.units { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) }
+.pc { user-select: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px 8px; min-height: 64px; background: var(--bg); color: var(--ink); border: 2px solid var(--line); border-radius: 8px; cursor: grab; font-size: 14px; line-height: 1.25 }
+.pc .pn { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100% }
+.pc .pm { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; color: var(--muted) }
+.pc .pr { font-size: 12px; color: var(--muted) }
+.pc.sel { border-color: var(--red); box-shadow: 0 0 0 2px var(--red) }
+.pc.warn { border-style: dashed }
+.pc.out { opacity: .5; cursor: not-allowed }
+.bench { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)) }
+@media (max-width: 600px) {
+  .lrow, .lrow.two { grid-template-columns: 56px repeat(3, minmax(0, 1fr)); gap: 4px }
+  .lrow.two { grid-template-columns: 56px repeat(2, minmax(0, 1fr)) }
+  .lh { font-size: 15px }
+  .pc { padding: 4px 5px; font-size: 12px; min-height: 56px }
+  .pc .pr { display: none }
+}

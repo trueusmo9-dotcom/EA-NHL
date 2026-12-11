@@ -42,6 +42,11 @@ interface TeamState {
   /** Ticks of puck possession after a faceoff win or takeaway (boosts attempts). */
   poss: number;
   prevOnIce: Set<string>;
+  /** Seconds spent in the current special-teams state (PP or PK), for unit changes. */
+  stTime: number;
+  lastStrength: string;
+  fShare: readonly number[];
+  dShare: readonly number[];
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -104,6 +109,10 @@ export class GameSim {
       goalieId: lu.startingGoalie,
       poss: 0,
       prevOnIce: new Set(),
+      stTime: 0,
+      lastStrength: "EV",
+      fShare: T.deployments[team.settings?.deployment ?? "standard"].f,
+      dShare: T.deployments[team.settings?.deployment ?? "standard"].d,
     };
   }
 
@@ -243,15 +252,19 @@ export class GameSim {
     const strength = this.strengthOf(ts, opp, overtime);
     const count = this.skaterCount(ts, opp, overtime);
 
+    // special-teams clock: unit 1 starts, unit 2 takes over later in the power play
+    ts.stTime = strength === ts.lastStrength ? ts.stTime + dt : 0;
+    ts.lastStrength = strength;
+
     // rotate lines at even strength based on shift length and target ice-time shares
     ts.fShift += dt; ts.dShift += dt;
     if (strength === "EV") {
       if (ts.fShift >= T.forwardShiftSeconds) {
-        ts.line = this.nextUnit(ts.lineTime, T.forwardLineShare, ts.line);
+        ts.line = this.nextUnit(ts.lineTime, ts.fShare, ts.line);
         ts.fShift = this.rng.int(-10, 5);
       }
       if (ts.dShift >= T.defenceShiftSeconds) {
-        ts.pair = this.nextUnit(ts.pairTime, T.defencePairShare, ts.pair);
+        ts.pair = this.nextUnit(ts.pairTime, ts.dShare, ts.pair);
         ts.dShift = this.rng.int(-10, 5);
       }
       ts.lineTime[ts.line]! += dt;
@@ -263,8 +276,9 @@ export class GameSim {
     let wanted: string[];
     const baseCount = count - (ts.goalieIn ? 0 : 1);
 
-    if (strength === "PP") wanted = [...lu.ppUnit];
-    else if (strength === "SH") wanted = [...lu.pkUnit];
+    const second = ts.stTime >= T.unit1Seconds;
+    if (strength === "PP") wanted = [...(second && lu.ppUnit2 ? lu.ppUnit2 : lu.ppUnit), ...lu.ppUnit];
+    else if (strength === "SH") wanted = [...(second && lu.pkUnit2 ? lu.pkUnit2 : lu.pkUnit), ...lu.pkUnit];
     else if (baseCount === 3) wanted = [line[1], line[0], pair[0]];        // 3v3
     else if (baseCount === 4) wanted = [line[1], line[0], pair[0], pair[1]]; // 4v4
     else wanted = [...line, ...pair];
