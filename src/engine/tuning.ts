@@ -1,0 +1,64 @@
+// Every calibration knob for the sim lives here, so tuning the engine against
+// real NHL numbers never means hunting through game logic.
+//
+// NHL reference targets (approximate modern-era league averages, per team per game):
+//   goals 3.0-3.2 | shots on goal ~29-31 | shot attempts (Corsi) ~55-60
+//   shooting % ~9.5-10% | save % ~.900-.905 | PP opportunities ~3.0 | PP% ~20-22%
+//   ~22-24% of games go past regulation; ~35-40% of those end in a shootout.
+
+export const TUNING = {
+  tickSeconds: 5,
+  periodSeconds: 20 * 60,
+  otSeconds: 5 * 60,
+
+  // ---- shot generation ----
+  /** Base shot attempts per team per tick at 5v5 between average lines. */
+  baseAttemptRate: 0.062,
+  /** How strongly (attack - opposing defence) moves the attempt rate. */
+  attackVsDefenceWeight: 0.6,
+  homeIceAttemptBonus: 1.05,
+
+  // ---- attempt outcomes (before shooter accuracy adjustments) ----
+  blockChance: 0.24,        // scaled by opposing defence
+  missChance: 0.22,         // scaled by shooter accuracy
+
+  // ---- shot quality / finishing (on-net shots) ----
+  baseGoalChance: 0.080,
+  shooterWeight: 0.5,      // effect of shooting rating (per 50 rating points, log-scale)
+  passerWeight: 0.30,       // effect of best linemate passing
+  defenceWeight: 0.30,      // effect of opposing defenders
+  goalieWeight: 0.42,       // effect of goalie rating
+  reboundChance: 0.075,     // after a save, scaled by goalie rebound control
+  reboundQuality: 2.1,      // goal-chance multiplier on rebound shots
+
+  // ---- special teams / manpower ----
+  /** Attempt-rate multiplier = (mySkaters / oppSkaters) ^ this. */
+  manpowerAttemptExp: 2.4,
+  /** Goal-chance multiplier = (mySkaters / oppSkaters) ^ this. */
+  manpowerQualityExp: 1.65,
+  /** Minor penalties per team per tick (scaled by on-ice discipline). */
+  basePenaltyRate: 0.0043,
+  minorSeconds: 120,
+
+  // ---- game state effects ----
+  /** Extra attempt rate for the trailing team in the 3rd period, per goal down (capped at 2). */
+  scoreEffectPerGoal: 0.08,
+  pullGoalieSeconds: 90,     // pull when trailing by 1-2 with this much left
+  extraAttackerBoost: 1.35,
+  emptyNetGoalChance: 0.80,  // on-net shot at an empty net
+
+  // ---- overtime / shootout ----
+  otAttemptMultiplier: 2.1,  // 3-on-3 is wide open
+  shootoutBaseChance: 0.31,
+
+  // ---- deployment & fatigue ----
+  forwardShiftSeconds: 45,
+  defenceShiftSeconds: 50,
+  forwardLineShare: [0.31, 0.28, 0.23, 0.18],
+  defencePairShare: [0.40, 0.33, 0.27],
+  /** Energy lost per second on ice for endurance 50 (0–100 scale). */
+  fatiguePerSecond: 0.09,
+  recoveryPerSecond: 0.06,
+  /** Effectiveness at 0 energy (at 100 energy it is 1.0). */
+  minEffectiveness: 0.82,
+} as const;
