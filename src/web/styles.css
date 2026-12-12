@@ -333,3 +333,8 @@ table.saves form { display: inline-flex; gap: 6px; }
 ul.edits { list-style: none; padding: 0; margin: 0 0 12px; columns: 2; }
 ul.edits li { padding: 3px 0; break-inside: avoid; }
 ul.edits button { padding: 1px 8px; font-size: 12px; margin-left: 4px; }
+.track.tend span { background: #5b7bb8; }
+.tendgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.tendgrid .slider { display: flex; flex-direction: column; gap: 2px; }
+.tendgrid .slider > span:first-child { display: flex; justify-content: space-between; }
+@media (max-width: 700px) { .tendgrid { grid-template-columns: 1fr; } }

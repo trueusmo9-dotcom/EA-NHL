@@ -9,6 +9,8 @@
 // Penalties, power plays, score effects, pulled goalies, 3-on-3 OT and
 // shootouts are all modelled. Every number that matters is in tuning.ts.
 
+import { tendOf, tmul } from "./tendencies.js";
+import type { Tendencies } from "./types.js";
 import { Rng } from "./rng.js";
 import { TUNING as T } from "./tuning.js";
 import { defenceRating, offenceRating, overall } from "./ratings.js";
@@ -372,9 +374,17 @@ export class GameSim {
     return sum / ts.onIce.length;
   }
 
+  /** Average tendency of the skaters on the ice. */
+  private avgTend(ts: TeamState, k: keyof Tendencies): number {
+    let sum = 0;
+    for (const id of ts.onIce) sum += tendOf(ts.players.get(id)!)[k];
+    return sum / ts.onIce.length;
+  }
+
   private attemptRate(att: TeamState, def: TeamState, overtime: boolean, remaining: number): number {
-    const attack = this.avg(att, offenceRating, true);
-    const defence = this.avg(def, defenceRating, true);
+    // defensive effort: responsible players cut shots against and push a little less offence
+    const attack = this.avg(att, offenceRating, true) - 2 * (this.avgTend(att, "defense") - 50) / 50;
+    const defence = this.avg(def, defenceRating, true) + 4 * (this.avgTend(def, "defense") - 50) / 50;
     let rate = T.baseAttemptRate * Math.exp(T.attackVsDefenceWeight * (attack - defence) / 50
       + T.coachAttack * att.coach - T.coachDefence * def.coach)
       * att.style[0] * def.style[1] * att.fc.att * def.fc.opp * def.phys.oppAtt;
@@ -399,7 +409,8 @@ export class GameSim {
   private resolveAttempt(att: TeamState, def: TeamState, isRebound: boolean): boolean {
     const shooter = this.rng.weighted(att.onIce, att.onIce.map((id) => {
       const p = att.players.get(id)!;
-      return (p.skater!.shooting / 50) ** 1.5 * (p.position === "D" ? 0.55 : 1);
+      const t = tendOf(p);
+      return (p.skater!.shooting / 50) ** 1.5 * (p.position === "D" ? 0.48 : 1) * tmul(t.shoot, 75) * tmul(100 - t.pass, 120);
     }));
     const sp = att.players.get(shooter)!;
     const shoot = sp.skater!.shooting * this.effectiveness(att, shooter);
@@ -415,10 +426,10 @@ export class GameSim {
     }
 
     if (!isRebound) {
-      if (this.rng.chance(T.blockChance * Math.exp(0.5 * rel(oppDef)))) {
+      if (this.rng.chance(T.blockChance * Math.exp(0.5 * rel(oppDef) + 0.4 * (this.avgTend(def, "block") - 50) / 50))) {
         const blocker = this.rng.weighted(def.onIce, def.onIce.map((id) => {
           const p = def.players.get(id)!;
-          return (p.skater!.defense / 50) * (p.position === "D" ? 2 : 1);
+          return (p.skater!.defense / 50) * (p.position === "D" ? 2 : 1) * tmul(tendOf(p).block, 70);
         }));
         def.box.skaters[blocker]!.blocks++;
         def.box.blocks++;
@@ -528,7 +539,7 @@ export class GameSim {
     // assists
     const mates = att.onIce.filter((id) => id !== shooter);
     const assists: string[] = [];
-    const weights = (ids: string[]) => ids.map((id) => att.players.get(id)!.skater!.passing ** 2);
+    const weights = (ids: string[]) => ids.map((id) => { const p = att.players.get(id)!; return p.skater!.passing ** 2 * tmul(tendOf(p).pass); });
     if (mates.length && this.rng.chance(0.9)) {
       const a1 = this.rng.weighted(mates, weights(mates));
       assists.push(a1);

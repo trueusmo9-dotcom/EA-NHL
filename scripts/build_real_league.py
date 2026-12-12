@@ -423,6 +423,32 @@ for g in ("F", "D", "G"):
     for p in ps:
         p["potential"] = min(95, ovr_of(p) + max(0, p.pop("_gap", 0)))
 
+# ---------------------------------------------------------------- tendencies
+# How each player chooses to play, from his last three seasons against his position:
+# shoot-first from shots per 60, pass-first from the assist share of his points, shot blocking
+# from blocks per 60, defensive effort from on-ice expected goals against (vs his team) and
+# takeaways. 50 is typical; small samples are pulled toward 50.
+def tend_for(group):
+    ps = [p for p in people.values() if grp(p) == group and p.get("m") and p["m"]["gp_eff"] >= 10]
+    def z(vals):
+        m = sum(vals) / len(vals); sd = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5 or 1
+        return lambda v: max(-2.5, min(2.5, (v - m) / sd))
+    # shooting vs setting up: shots per assist (log), with a little of raw volume for each
+    mix = lambda m: math.log((m["sog60"] + 1) / (m["a1_60"] + 0.6 * m["a2_60"] + 0.4))
+    zm, zv, za1 = z([mix(p["m"]) for p in ps]), z([p["m"]["sog60"] for p in ps]), z([p["m"]["a1_60"] for p in ps])
+    zb, zx, zt = z([p["m"]["blk60"] for p in ps]), z([p["m"]["xga_rel"] for p in ps]), z([p["m"]["tk60"] for p in ps])
+    zs = lambda m: 0.55 * zm(mix(m)) + 0.45 * zv(m["sog60"])
+    za = lambda m: -0.7 * zm(mix(m)) + 0.3 * za1(m["a1_60"])
+    for p in people.values():
+        if grp(p) != group or not p.get("m"):
+            continue
+        m = p["m"]; r = m["gp_eff"] / (m["gp_eff"] + 20)
+        c = lambda x: int(round(max(5, min(95, 50 + 18 * r * x))))
+        p["tend"] = {"shoot": c(zs(m)), "pass": c(za(m)), "block": c(zb(m["blk60"])),
+                     "defense": c(0.7 * zx(m["xga_rel"]) + 0.3 * zt(m["tk60"]))}
+for g_ in ("F", "D"):
+    tend_for(g_)
+
 # ------------------------------------------------------------------- output
 out_players = []
 for pid, p in people.items():
@@ -437,6 +463,8 @@ for pid, p in people.items():
         "id": f"nhl{pid}", "name": p["name"], "pos": p["pos"], "age": p.get("age") or 25, "birth": p.get("birth"),
         "team": p.get("team"), "slot": p["slot"], "ratings": p["ratings"], "potential": p["potential"],
     }
+    if p.get("tend"):
+        rec["tend"] = p["tend"]
     if c and p["slot"] != "fa":
         elc = c["salary"] <= 1.2 and (p.get("age") or 30) <= 23
         rec["contract"] = {"salary": c["salary"], "years": max(1, c["years"]), **({"elc": True} if elc else {}), **({"next": c["next"]} if c.get("next") else {})}

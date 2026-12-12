@@ -20,6 +20,7 @@ export interface RealPlayer {
   id: string; name: string; pos: Position; age: number; birth?: string;
   team: string | null; slot: "active" | "minors" | "prospect" | "fa";
   ratings: Record<string, number>; potential: number;
+  tend?: { shoot: number; pass: number; block: number; defense: number };
   contract?: { salary: number; years: number; elc?: boolean; next?: { salary: number; years: number } };
   draft?: { year: number; round: number; pick: number; teamId: string };
 }
@@ -48,6 +49,7 @@ function toPlayer(r: RealPlayer): Player {
   const p: Player = { id: r.id, name: r.name, position: r.pos, age: r.age, potential: r.potential };
   if (r.pos === "G") p.goalie = r.ratings as unknown as GoalieRatings;
   else p.skater = r.ratings as unknown as SkaterRatings;
+  if (r.tend) p.tend = { ...r.tend };
   if (r.draft) p.draft = { year: r.draft.year, round: r.draft.round, pick: r.draft.pick, teamId: r.draft.teamId };
   // first NHL contract (for waiver exemption): the year after he was drafted, else age 20
   const signedAge = r.draft ? Math.min(r.age, Math.max(18, r.age - Math.max(0, 2027 - (r.draft.year + 1)))) : Math.min(r.age, 20);

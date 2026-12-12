@@ -7,7 +7,7 @@ import {
   RATING_LABEL, resetRatingPot, ensureRatingPot, whereCode, type ClauseKind, type Player, type Position,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
-import { draftEligible, type Season } from "../engine/index.js";
+import { draftEligible, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL, type Season, type Tendencies } from "../engine/index.js";
 
 /** The next draft: this season's if it hasn't happened yet. */
 const draftYearOf = (s: Season) => (["regular", "playoffs", "done"].includes(s.phase) || (s.phase === "draft" && s.draft && s.draft.current === 0) ? s.year : s.year + 1);
@@ -17,7 +17,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, M
 
 interface Draft {
   name: string; age: number; position: Position; fame: number;
-  ratings: Record<string, number>; pots: Record<string, number>;
+  ratings: Record<string, number>; pots: Record<string, number>; tend: Tendencies;
   hasContract: boolean; salary: number; years: number; elc: boolean; clause: ClauseKind | ""; keepBonuses: boolean;
   dest: string;
 }
@@ -28,7 +28,7 @@ function toDraft(ctx: Ctx, id: string): Draft | null {
   const { p, where } = f;
   return {
     name: p.name, age: p.age, position: p.position, fame: Math.round(p.fame ?? 0),
-    ratings: { ...ratingsOf(p) }, pots: { ...ensureRatingPot(p) },
+    ratings: { ...ratingsOf(p) }, pots: { ...ensureRatingPot(p) }, tend: { ...tendOf(p) },
     hasContract: !!p.contract, salary: p.contract?.salary ?? 1, years: p.contract?.years ?? 1, elc: !!p.contract?.elc,
     clause: p.contract?.clause?.kind ?? "", keepBonuses: true,
     dest: whereCode(where),
@@ -101,6 +101,7 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
     const r = ratingsOf(p);
     for (const k of ratingKeys(p)) r[k] = clamp(d.ratings[k]!, 1, 99);
     p.ratingPot = Object.fromEntries(ratingKeys(p).map((k) => [k, Math.max(r[k]!, clamp(d.pots[k]!, 1, 99))]));
+    if (!p.goalie) p.tend = Object.fromEntries(TENDENCY_KEYS.map((k) => [k, clamp(d.tend[k], 1, 99)])) as unknown as Tendencies;
     editContract(season, p, d.hasContract ? { salary: d.salary, years: d.years, elc: d.elc, clause: d.clause || null, keepBonuses: d.keepBonuses } : null);
     const err = editMove(season, p.id, d.dest);
     if (err) { setMsg(err); return; }
@@ -182,6 +183,18 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
             }}>Apply</button>
             <span className="note">A potential below the current rating is treated as "no more growth".</span>
           </div>
+
+          {!p.goalie && <>
+            <h4>Tendencies</h4>
+            <p className="note">How he chooses to play, separate from his ratings. 50 is typical.</p>
+            <div className="tendgrid">{TENDENCY_KEYS.map((k) => (
+              <label key={k} className="slider" title={TENDENCY_HELP[k]}>
+                <span><b>{TENDENCY_LABEL[k]}</b> <span>{d.tend[k]}</span></span>
+                <input type="range" min={1} max={99} value={d.tend[k]} aria-label={TENDENCY_LABEL[k]} onChange={(e) => set({ tend: { ...d.tend, [k]: Number(e.target.value) } })} />
+                <span className="note">{TENDENCY_HELP[k]}</span>
+              </label>
+            ))}</div>
+          </>}
 
           <h4>Contract</h4>
           <div className="egrid">

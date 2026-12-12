@@ -1,5 +1,6 @@
 // Stats tab (skaters, goalies, teams) and player profile pages.
 
+import { tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL } from "../engine/index.js";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   bonusText, CLAUSE_LABEL, clauseText, dayDate, ratingKeys, ratingsOf, RATING_LABEL, scoutedRatingPot, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
@@ -305,6 +306,20 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
             );
           })}
           <p className="note" style={{ marginBottom: 0 }}>50 is an average NHL regular. The faded part of each bar is how far your scouts think that rating can grow; their accuracy depends on your scout and the player's age.</p>
+          {!p.goalie && <>
+            <h4 style={{ margin: "14px 0 6px" }}>Tendencies</h4>
+            {TENDENCY_KEYS.map((k) => {
+              const v = tendOf(p)[k];
+              return (
+                <div key={k} className="rbar" title={TENDENCY_HELP[k]}>
+                  <span>{TENDENCY_LABEL[k]}</span>
+                  <span className="track tend"><span style={{ width: `${v}%` }} /></span>
+                  <b>{v}</b>
+                </div>
+              );
+            })}
+            <p className="note" style={{ marginBottom: 0 }}>How he chooses to play, apart from his ratings (50 is typical). Hover for details.</p>
+          </>}
         </div>
         {p.goalie ? <GoalieSummary ctx={ctx} id={id} po={po} /> : <SkaterSummary ctx={ctx} id={id} po={po} />}
       </div>

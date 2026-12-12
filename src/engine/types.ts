@@ -22,11 +22,24 @@ export interface GoalieRatings {
   endurance: number;
 }
 
+/** Playing tendencies, 0-100 (50 = typical). Separate from ratings: how a player chooses to play. */
+export interface Tendencies {
+  /** Shoot-first: takes a bigger share of his line's shots. */
+  shoot: number;
+  /** Pass-first: sets up linemates (more assists, fewer of his own shots). */
+  pass: number;
+  /** Gets in front of shots. */
+  block: number;
+  /** Defensive effort: plays responsibly (fewer shots against, a little less offence). */
+  defense: number;
+}
+
 export interface Player {
   id: string;
   name: string;
   position: Position;
   age: number;
+  tend?: Tendencies;
   /** Replacement player called up to cover injuries. */
   callup?: boolean;
   /** True ceiling (hidden); scouts only see an estimate. */
