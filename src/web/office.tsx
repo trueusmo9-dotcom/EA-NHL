@@ -9,7 +9,7 @@ import {
   teamMode, tradeWindow, tryActivateLtir, userOfferSheet, waiverExempt,
   BONUS_LABEL, bonusChance, bonusEligibility, bonusText, CLAUSE_LABEL, CLAUSE_VALUE, clauseActive, clauseEligible, clauseStart, clauseText, yearsToUfa, maxBonuses,
   SCHEDULE_A_EACH, type Bonus, type BonusKind, type ClauseKind, type Terms,
-  type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team,, gmAggression, gmStyle } from "../engine/index.js";
+  type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team, gmAggression, gmStyle } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { PLink, Rating, SortTable, type Col } from "./views";
