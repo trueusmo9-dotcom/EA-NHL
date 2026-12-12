@@ -13,6 +13,7 @@ import {
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { PLink, Rating, SortTable, type Col } from "./views";
+import { DraftRoom } from "./draftRoom";
 
 const money = (m: number) => `$${m.toFixed(2)}M`;
 const inSeason = (ctx: Ctx) => ctx.season.phase === "regular" || ctx.season.phase === "playoffs";
@@ -530,58 +531,7 @@ export function Draft({ ctx }: { ctx: Ctx }) {
     );
   }
 
-  const slot = d.order[d.current];
-  const onClock = slot?.teamId === team.id;
-  const ranked = [...d.prospects].sort((a, b) => draftScore(season, b, team.id) - draftScore(season, a, team.id));
-  const mine = d.order.filter((x) => x.teamId === team.id);
-  const recent = d.order.slice(Math.max(0, d.current - 12), d.current).reverse();
-  const P = (id: string) => players.get(id);
-
-  return (
-    <>
-      <h2>{d.year} draft</h2>
-      <p className="note">Lottery: {d.lottery.map((l) => `${teams.get(l.teamId)!.abbrev} jumped from #${l.from} to #${l.to}`).join(" · ")}</p>
-      <div className={`card clock ${onClock ? "yours" : ""}`}>
-        {slot ? <><b>{onClock ? "You're on the clock" : `On the clock: ${teams.get(slot.teamId)!.name}`}</b> <span>Round {slot.round}, pick {slot.pick}{slot.originalTeamId !== slot.teamId ? ` (from ${teams.get(slot.originalTeamId)!.abbrev})` : ""}</span></>
-          : <b>The draft is complete. Continue to re-signing when you're ready.</b>}
-      </div>
-      <Msg text={msg} />
-      <div className="lgrid">
-        <section className="card">
-          <h3>Best available (your scouts' ranking)</h3>
-          <p className="note">Head scout rating {team.staff?.scout.rating ?? 50}: POT is his estimate and can be off, especially for weaker scouts. OVR is today's ability.</p>
-          <SortTable rows={ranked.slice(0, 80)} rowKey={(p) => p.id} cols={[
-            { key: "rank", label: "#", l: true, get: (p) => ranked.indexOf(p) + 1, asc: true },
-            { key: "name", label: "Prospect", l: true, get: (p) => p.name, show: (p) => <PLink id={p.id} name={p.name} /> },
-            { key: "pos", label: "Pos", l: true, get: (p) => p.position },
-            { key: "age", label: "Age", get: (p) => p.age },
-            { key: "club", label: "Plays for", l: true, get: (p) => p.club?.team ?? "", show: (p) => { const lg = p.club ? season.leagues?.[p.club.league] : undefined; const t = lg?.teams.find((x) => x.id === p.club!.team); return t ? <span className="note">{t.name} ({lg!.short})</span> : <span className="note">–</span>; } },
-            { key: "ovr", label: "OVR", get: overall, show: (p) => <Rating v={overall(p)} /> },
-            { key: "pot", label: "POT", get: pot, show: (p) => <Rating v={pot(p)} /> },
-            { key: "act", label: "", get: () => 0, show: (p) => <button disabled={!onClock || ctx.busy} onClick={async () => { draftPlayer(season, p.id); setMsg(`You drafted ${p.name}.`); await ctx.commit(); }}>Draft</button> },
-          ]} />
-        </section>
-        <section>
-          <div className="card" style={{ marginBottom: 20 }}>
-            <h3>Your picks</h3>
-            {mine.map((x) => (
-              <p key={x.pick} style={{ margin: "4px 0" }}>
-                <b>#{x.pick}</b> <span className="note">R{x.round}</span> {x.playerId ? <PLink id={x.playerId} name={P(x.playerId)?.name ?? ""} /> : <span className="note">{x.pick - 1 < d.current ? "" : "to come"}</span>}
-              </p>
-            ))}
-            {!mine.length && <p className="note">You traded away all your picks this year.</p>}
-          </div>
-          <div className="card">
-            <h3>Latest picks</h3>
-            {recent.map((x) => (
-              <p key={x.pick} style={{ margin: "4px 0" }}><b>#{x.pick}</b> {teams.get(x.teamId)!.abbrev}: {x.playerId && <PLink id={x.playerId} name={P(x.playerId)?.name ?? ""} />} <span className="note">{P(x.playerId!)?.position}</span></p>
-            ))}
-            {!recent.length && <p className="note">No picks yet.</p>}
-          </div>
-        </section>
-      </div>
-    </>
-  );
+  return <DraftRoom ctx={ctx} />;
 }
 
 // --------------------------------------------------------------------- staff

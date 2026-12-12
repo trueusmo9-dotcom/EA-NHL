@@ -342,3 +342,17 @@ ul.edits button { padding: 1px 8px; font-size: 12px; margin-left: 4px; }
 .chem { display: block; margin-top: 4px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; width: fit-content; }
 .chem.cGreat { background: #d4f0d9; color: #1d6b2e; } .chem.cGood { background: #e6f5e0; color: #3b7a2a; }
 .chem.cOkay { background: #eef0f3; color: #555; } .chem.cPoor { background: #fbe9dc; color: #9a4a12; } .chem.cBad { background: #f9d9d6; color: #9b1c12; }
+
+/* draft room */
+.draftgrid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .draftgrid { grid-template-columns: 1fr; } }
+.draftgrid aside { position: sticky; top: 12px; }
+.clock .howto { margin: 8px 0; font-size: 14px; }
+.clock .bar { margin: 0; }
+button.big { font-size: 16px; padding: 10px 18px; }
+.draftgrid tr.sel td { background: #fff4d6; }
+.draftgrid tbody tr { cursor: pointer; }
+.rankbox { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; text-align: center; }
+.rankbox div { background: var(--bg); border-radius: 8px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rankbox small { font-size: 11px; color: var(--muted, #667); }
+.rankbox b { font-size: 18px; }
