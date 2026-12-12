@@ -4,6 +4,9 @@ import {
   type Series, type StandingRow, type StoredGame, type TeamBox,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
+import { seasonLabel } from "./App";
+import { recordWatch } from "./history";
+import { AWARD_INFO } from "../engine/index.js";
 
 // ------------------------------------------------------------------ helpers
 
@@ -113,10 +116,32 @@ export function Home({ ctx }: { ctx: Ctx }) {
   const injuries = Object.values(season.injuries).filter((i) => i.teamId === uid).sort((a, b) => b.daysLeft - a.daysLeft);
   const mySeries = season.playoffs.flat().filter((s) => s.high === uid || s.low === uid).pop();
 
+  const off = !["regular", "playoffs"].includes(season.phase);
+  const watch = recordWatch(ctx);
+  const news = [...season.news].reverse().slice(0, 14);
   return (
     <>
       {season.phase === "done" && (
         <div className="banner">{teams.get(season.champion!)!.name} are the champions! {season.champion === uid ? "That's your team." : ""}</div>
+      )}
+      {off && <OffseasonPanel ctx={ctx} />}
+      {season.phase === "done" && season.awards && (
+        <section className="card" style={{ marginBottom: 20 }}>
+          <h3>{seasonLabel(season.year)} awards</h3>
+          <div className="awards">{season.awards.map((a) => (
+            <div key={a.award}><b>{a.award}</b><span className="note">{AWARD_INFO[a.award]}</span>
+              <span>{a.playerId ? <PLink id={a.playerId} name={a.name} /> : a.name} <span className="note">{teams.get(a.teamId)?.abbrev} · {a.value}</span></span></div>
+          ))}</div>
+        </section>
+      )}
+      {season.phase === "preseason" && season.camp && (
+        <section className="card" style={{ marginBottom: 20 }}>
+          <h3>Training camp: {user.abbrev} rating changes</h3>
+          <p className="note">Everyone is a year older. Young players grew toward their potential; veterans may have slipped. Your development coach ({user.staff?.dev.rating}) and goalie coach ({user.staff?.goalie.rating}) shaped this.</p>
+          <div className="camp">{season.camp.filter((c) => c.teamId === uid).slice(0, 16).map((c) => (
+            <span key={c.playerId} className={c.delta > 0 ? "up" : "down"}><PLink id={c.playerId} name={c.name} /> {c.delta > 0 ? `+${c.delta}` : c.delta} → {c.ovr}</span>
+          ))}</div>
+        </section>
       )}
       <section className="hero">
         <div className="card">
@@ -173,6 +198,14 @@ export function Home({ ctx }: { ctx: Ctx }) {
         </div>
       </section>
 
+      {(watch.length > 0 || news.length > 0) && (
+        <section className="grid" style={{ marginBottom: 20 }}>
+          {watch.length > 0 && <div className="card"><h3>Record watch</h3>{watch.map((w) => <p key={w.text} style={{ margin: "6px 0" }}>{w.text}</p>)}</div>}
+          {news.length > 0 && <div className="card"><h3>League news</h3>
+            <div className="news">{news.map((n, i) => <p key={i} className={n.teamId === uid ? "mine" : ""}><span className="note">{n.year !== season.year ? seasonLabel(n.year) + " · " : ""}{n.off ? "Off-season" : dayDate(season, n.day)}</span> {n.text}</p>)}</div>
+          </div>}
+        </section>
+      )}
       <section className="grid">
         <div className="card">
           <h3>{user.division} division</h3>
@@ -202,6 +235,30 @@ export function Home({ ctx }: { ctx: Ctx }) {
         </div>
       </section>
     </>
+  );
+}
+
+const STEPS: [string, string, string][] = [
+  ["done", "Season review", "Awards are in. Start the off-season to archive the year and set up the draft."],
+  ["draft", "Draft", "Lottery, then 7 rounds. Pick when you're on the clock, or sim to your pick."],
+  ["resign", "Re-sign players", "Your expiring contracts are on the Contracts screen."],
+  ["freeagency", "Free agency", "Make offers on the Free agents screen. Trades are open too."],
+  ["preseason", "Training camp", "Players develop and age. Set your lines, then start the season."],
+];
+
+function OffseasonPanel({ ctx }: { ctx: Ctx }) {
+  const at = STEPS.findIndex(([k]) => k === ctx.season.phase);
+  const links: Record<string, string> = { draft: "draft", resign: "contracts", freeagency: "freeagents", preseason: "lines", done: "history" };
+  return (
+    <section className="card steps" style={{ marginBottom: 20 }}>
+      <h3>Off-season</h3>
+      <ol>{STEPS.map(([k, title, text], i) => (
+        <li key={k} className={i < at ? "past" : i === at ? "now" : ""}>
+          <b>{title}</b>{i === at && <><span>{text}</span><a href={`#${links[k]}`}>Go there</a></>}
+        </li>
+      ))}</ol>
+      <p className="note" style={{ margin: 0 }}>Use the button at the top right to move to the next step.</p>
+    </section>
   );
 }
 
@@ -502,7 +559,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
     return s && teams.has(s) ? s : season.userTeamId;
   });
   const team = teams.get(tid)!;
-  const name = (id: string) => team.players.find((p) => p.id === id)!.name;
+  const name = (id: string) => [...team.players, ...(team.reserves ?? [])].find((p) => p.id === id)?.name ?? "—";
   const lu = team.lineup;
   const skaters = team.players.filter((p) => p.skater);
   const goalies = team.players.filter((p) => p.goalie);
@@ -537,6 +594,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
     { key: "pim", label: "PIM", get: (p) => n(p, "pim") },
     { key: "sog", label: "SOG", get: (p) => n(p, "sog") },
     { key: "toi", label: "TOI/GP", get: (p) => (st(p)?.gp ? st(p)!.toi / st(p)!.gp : 0), show: (p) => (st(p)?.gp ? toi(st(p)!.toi / st(p)!.gp) : "–") },
+    { key: "sal", label: "Salary", get: (p) => p.contract?.salary ?? 0, show: (p) => (p.contract ? `$${p.contract.salary.toFixed(2)}M×${Math.max(0, p.contract.years)}` : "–") },
   ];
 
   type G = (typeof goalies)[number];
@@ -580,6 +638,17 @@ export function Roster({ ctx }: { ctx: Ctx }) {
       <SortTable rows={skaters} cols={cols} initial="ovr" rowKey={(p) => p.id} />
       <h3 style={{ marginTop: 24 }}>Goalies</h3>
       <SortTable rows={goalies} cols={gcols} initial="ovr" rowKey={(p) => p.id} />
+      <h3 style={{ marginTop: 24 }}>Minors &amp; prospects</h3>
+      {(team.reserves ?? []).length ? (
+        <SortTable rows={team.reserves ?? []} initial="ovr" rowKey={(p) => p.id} cols={[
+          { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <PLink id={p.id} name={p.name} /> },
+          { key: "pos", label: "Pos", l: true, get: (p) => p.position },
+          { key: "age", label: "Age", get: (p) => p.age },
+          { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
+          { key: "draft", label: "Drafted", l: true, get: (p) => p.draft?.year ?? 0, show: (p) => (p.draft ? `${p.draft.year} R${p.draft.round} #${p.draft.pick}` : "–") },
+          { key: "con", label: "Contract", l: true, get: (p) => p.contract?.salary ?? 0, show: (p) => (p.contract ? `$${p.contract.salary.toFixed(2)}M×${Math.max(0, p.contract.years)}` : "Unsigned") },
+        ]} />
+      ) : <p className="note">Nobody in the minors.</p>}
       <p className="note">Ratings: SHT shooting · PAS passing · SKA skating · DEF defence · PHY physical · DIS discipline · END endurance · GTD goaltending · REB rebound control. 50 is an average NHL regular.</p>
     </>
   );

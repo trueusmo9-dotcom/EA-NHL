@@ -1,21 +1,21 @@
-// Saves the league in the browser's IndexedDB, which holds hundreds of MB
-// (localStorage caps out around 5 MB, about one season of box scores).
+// Saves the league in the browser's IndexedDB, which can hold hundreds of MB.
 //
 // Layout:
-//   "league" store: one record, the Season without its results (rosters, schedule, playoffs...)
-//   "games"  store: one record per finished game, keyed "<leagueId>:<gameId>"
-// Only games not yet written are saved after each sim, so saving stays fast
-// no matter how many seasons pile up.
-// Storage can be missing (private windows, blocked storage): every call is
-// guarded and the game keeps running in memory.
+//   "league"  one record: the Season minus its results and history
+//   "games"   one record per finished game, keyed "<leagueId>:<gameId>" (game ids start with the season year)
+//   "history" one record per archived season, keyed "<leagueId>:<year>"
+// After each sim only new games are written. Box scores older than five seasons are
+// deleted at the start of each off-season, except games that hold an all-time record.
+// Storage can be missing (private windows, blocked storage): every call is guarded
+// and the game keeps running in memory.
 
-import { newSeason, type Season, type StoredGame } from "../engine/index.js";
+import { newSeason, recordGameIds, type Season, type SeasonArchive, type StoredGame } from "../engine/index.js";
 
 const DB_NAME = "eanhl";
-const DB_VERSION = 1;
-const saved = new Set<string>(); // game ids already in the DB for the current league
+const DB_VERSION = 2;
+export const KEEP_BOX_SCORE_SEASONS = 5;
+const saved = new Set<string>(); // game ids already written for the current league
 
-// old localStorage saves from earlier versions are not compatible: clear them
 try { localStorage.removeItem("eanhl.season.v1"); localStorage.removeItem("eanhl.season.v2"); } catch { /* unavailable */ }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -25,10 +25,8 @@ function db(): Promise<IDBDatabase> {
     req.onupgradeneeded = () => {
       const d = req.result;
       if (!d.objectStoreNames.contains("league")) d.createObjectStore("league");
-      if (!d.objectStoreNames.contains("games")) {
-        const g = d.createObjectStore("games", { keyPath: "key" });
-        g.createIndex("league", "league");
-      }
+      if (!d.objectStoreNames.contains("games")) d.createObjectStore("games", { keyPath: "key" }).createIndex("league", "league");
+      if (!d.objectStoreNames.contains("history")) d.createObjectStore("history", { keyPath: "key" }).createIndex("league", "league");
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -37,29 +35,34 @@ function db(): Promise<IDBDatabase> {
 }
 
 const done = (tx: IDBTransaction) => new Promise<void>((res, rej) => {
-  tx.oncomplete = () => res();
-  tx.onerror = () => rej(tx.error);
-  tx.onabort = () => rej(tx.error);
+  tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
 });
 const result = <T,>(req: IDBRequest<T>) => new Promise<T>((res, rej) => {
-  req.onsuccess = () => res(req.result);
-  req.onerror = () => rej(req.error);
+  req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
 });
 
 const leagueId = (s: Season) => `${s.seed}`;
+const yearOf = (gameId: string) => Number(gameId.split("-")[0]);
 
 export async function loadSeason(): Promise<Season | null> {
-  // ask the browser to keep this site's data even when the disk gets full
   try { await navigator.storage?.persist?.(); } catch { /* not supported */ }
   try {
     const d = await db();
-    const tx = d.transaction(["league", "games"], "readonly");
+    const tx = d.transaction(["league", "games", "history"], "readonly");
     const meta = await result(tx.objectStore("league").get("current")) as Season | undefined;
-    if (!meta || meta.version !== 3) return null;
-    const rows = await result(tx.objectStore("games").index("league").getAll(leagueId(meta))) as { game: StoredGame }[];
+    if (!meta || meta.version !== 4) return null;
+    const lid = leagueId(meta);
+    const keys = await result(tx.objectStore("games").index("league").getAllKeys(lid)) as string[];
+    const prefix = `${lid}:${meta.year}-`;
+    const mine = keys.filter((k) => k.startsWith(prefix));
+    const store = tx.objectStore("games");
+    const rows = await Promise.all(mine.map((k) => result(store.get(k)) as Promise<{ game: StoredGame }>));
+    const hist = await result(tx.objectStore("history").index("league").getAll(lid)) as { archive: SeasonArchive }[];
     meta.results = {};
     saved.clear();
-    for (const r of rows) { meta.results[r.game.id] = r.game; saved.add(r.game.id); }
+    for (const k of keys) saved.add(k.slice(lid.length + 1));
+    for (const r of rows) meta.results[r.game.id] = r.game;
+    meta.history = hist.map((h) => h.archive).sort((a, b) => a.year - b.year);
     return meta;
   } catch {
     return null;
@@ -71,8 +74,8 @@ export async function saveSeason(s: Season): Promise<boolean> {
   try {
     const d = await db();
     const tx = d.transaction(["league", "games"], "readwrite");
-    const { results, ...rest } = s;
-    tx.objectStore("league").put({ ...rest, results: {} }, "current");
+    const { results, history: _h, ...rest } = s;
+    tx.objectStore("league").put({ ...rest, results: {}, history: [] }, "current");
     const games = tx.objectStore("games");
     const fresh = Object.values(results).filter((g) => !saved.has(g.id));
     for (const g of fresh) games.put({ key: `${leagueId(s)}:${g.id}`, league: leagueId(s), game: g });
@@ -84,12 +87,60 @@ export async function saveSeason(s: Season): Promise<boolean> {
   }
 }
 
+/** Saves an archived season (called once, when the off-season starts). */
+export async function saveArchive(s: Season, a: SeasonArchive): Promise<boolean> {
+  try {
+    const d = await db();
+    const tx = d.transaction("history", "readwrite");
+    tx.objectStore("history").put({ key: `${leagueId(s)}:${a.year}`, league: leagueId(s), archive: a });
+    await done(tx);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Deletes box scores more than five seasons old, keeping every record-setting game. */
+export async function compressOldGames(s: Season): Promise<number> {
+  try {
+    const keep = recordGameIds(s.gameRecords);
+    const cutoff = s.year - KEEP_BOX_SCORE_SEASONS;
+    const d = await db();
+    const tx = d.transaction("games", "readwrite");
+    const store = tx.objectStore("games");
+    const lid = leagueId(s);
+    const keys = await result(store.index("league").getAllKeys(lid)) as string[];
+    let n = 0;
+    for (const k of keys) {
+      const id = k.slice(lid.length + 1);
+      if (yearOf(id) <= cutoff && !keep.has(id)) { store.delete(k); saved.delete(id); n++; }
+    }
+    await done(tx);
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
+/** Loads one game's box score (for past seasons, which aren't kept in memory). */
+export async function loadGame(s: Season, id: string): Promise<StoredGame | null> {
+  if (s.results[id]) return s.results[id]!;
+  try {
+    const d = await db();
+    const row = await result(d.transaction("games").objectStore("games").get(`${leagueId(s)}:${id}`)) as { game: StoredGame } | undefined;
+    return row?.game ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Replaces whatever league is saved with a brand-new one. */
 export async function startLeague(s: Season): Promise<boolean> {
   try {
     const d = await db();
-    const tx = d.transaction(["league", "games"], "readwrite");
+    const tx = d.transaction(["league", "games", "history"], "readwrite");
     tx.objectStore("games").clear();
+    tx.objectStore("history").clear();
     tx.objectStore("league").delete("current");
     await done(tx);
     saved.clear();
@@ -99,14 +150,8 @@ export async function startLeague(s: Season): Promise<boolean> {
   return saveSeason(s);
 }
 
-/** Approximate bytes used by this site's storage, when the browser can tell. */
 export async function storageUsed(): Promise<number | null> {
-  try {
-    const est = await navigator.storage?.estimate?.();
-    return est?.usage ?? null;
-  } catch {
-    return null;
-  }
+  try { return (await navigator.storage?.estimate?.())?.usage ?? null; } catch { return null; }
 }
 
 export function freshSeason(userTeamId?: string, seed = Math.floor(Math.random() * 1e9)): Season {

@@ -2,9 +2,10 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  dayDate, gameLog, overall, playerStats, teamTotals,
+  dayDate, gameLog, overall, playerStats, scoutedPotential, teamTotals,
   type GoalieSeason, type SkaterSeason, type TeamTotals,
 } from "../engine/index.js";
+import { seasonLabel } from "./App";
 import type { Ctx } from "./App";
 import { PLink, Rating, SortTable, pct, resultFor, sessionGet, sessionSet, signed, toi, type Col } from "./views";
 
@@ -246,7 +247,12 @@ const SK_RATINGS: [keyof NonNullable<import("../engine/index.js").Player["skater
 export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
   const { players, teams, season, version } = ctx;
   const p = players.get(id)!;
-  const team = teams.get(p.teamId)!;
+  const team = teams.get(p.teamId);
+  const user = teams.get(season.userTeamId)!;
+  const pot = scoutedPotential(p, user.id, user.staff?.scout.rating ?? 50);
+  const where = team ? <a href="#roster" onClick={() => sessionSet("roster", team.id)}>{team.name}</a>
+    : p.teamId === "fa" ? "Free agent" : p.teamId === "draft" ? `${season.year} draft prospect` : `Retired${p.retiredYear ? ` (${p.retiredYear})` : ""}`;
+  const minors = team && (team.reserves ?? []).some((x) => x.id === id);
   /* eslint-disable react-hooks/exhaustive-deps */
   const log = useMemo(() => gameLog(season, id), [id, version]);
   const po = useMemo(() => (season.phase !== "regular" ? playerStats(season, true) : null), [version]);
@@ -262,12 +268,15 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
         <div>
           <h2 style={{ marginBottom: 4 }}>{p.name}</h2>
           <p style={{ margin: 0 }}>
-            {p.position} · Age {p.age} · <a href="#roster" onClick={() => sessionSet("roster", team.id)}>{team.name}</a>
+            {p.position} · Age {p.age} · {where}{minors ? " (minors)" : ""}
             {p.callup && <span className="tag">Call-up</span>}
             {inj && <span className="tag bad">INJ · {inj.kind} · {inj.daysLeft}d</span>}
           </p>
         </div>
-        <div className="ovr"><span>OVR</span>{overall(p)}</div>
+        <div className="ovrs">
+          <div className="ovr"><span>OVR</span>{overall(p)}</div>
+          <div className="ovr pot" title="Potential, as your scouts see it"><span>POT</span>{pot}</div>
+        </div>
       </div>
 
       <div className="grid" style={{ marginBottom: 20 }}>
@@ -285,8 +294,61 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
         {p.goalie ? <GoalieSummary ctx={ctx} id={id} po={po} /> : <SkaterSummary ctx={ctx} id={id} po={po} />}
       </div>
 
+      <Career ctx={ctx} id={id} />
       <GameLog ctx={ctx} log={log} goalie={!!p.goalie} />
     </>
+  );
+}
+
+/** Contract, draft, awards and season-by-season career stats. */
+function Career({ ctx, id }: { ctx: Ctx; id: string }) {
+  const { season, players, teams, stats } = ctx;
+  const p = players.get(id)!;
+  const ab = (t: string) => teams.get(t)?.abbrev ?? "";
+  const sk = season.history.flatMap((h) => h.skaters.filter((x) => x.playerId === id).map((x) => ({ ...x, year: h.year, cur: false })));
+  const gl = season.history.flatMap((h) => h.goalies.filter((x) => x.playerId === id).map((x) => ({ ...x, year: h.year, cur: false })));
+  const archived = season.history.some((h) => h.year === season.year);
+  const curS = stats.skaters.get(id), curG = stats.goalies.get(id);
+  if (!archived && curS) sk.push({ playerId: id, name: p.name, pos: p.position, teamId: curS.teamId, age: p.age, gp: curS.gp, g: curS.g, a: curS.a, pts: curS.pts, pm: curS.pm, pim: curS.pim, sog: curS.sog, ppg: curS.ppg, shg: curS.shg, gwg: curS.gwg, hits: curS.hits, blocks: curS.blocks, toi: curS.toi, year: season.year, cur: true });
+  if (!archived && curG) gl.push({ playerId: id, name: p.name, teamId: curG.teamId, age: p.age, gp: curG.gp, gs: curG.gs, w: curG.w, l: curG.l, otl: curG.otl, sa: curG.sa, sv: curG.sv, ga: curG.ga, so: curG.so, toi: curG.toi, year: season.year, cur: true });
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h3>Career</h3>
+      <p style={{ margin: "0 0 10px" }}>
+        {p.contract ? <>Contract: <b>${p.contract.salary.toFixed(2)}M</b> × {Math.max(0, p.contract.years)} more season{p.contract.years === 1 ? "" : "s"}{p.contract.elc ? " (entry-level)" : ""}</> : <span className="note">No contract</span>}
+        {" · "}{p.draft ? <>Drafted {p.draft.year}, round {p.draft.round}, #{p.draft.pick} by {ab(p.draft.teamId)}</> : <span className="note">Undrafted / founding player</span>}
+      </p>
+      {(p.awards ?? []).length > 0 && <p style={{ margin: "0 0 10px" }}>{p.awards!.map((a) => <span key={a} className="tag award">{a}</span>)}</p>}
+      {!p.goalie && sk.length > 0 && (
+        <div className="scroll"><table>
+          <thead><tr><th className="l">Season</th><th className="l">Team</th><th>Age</th><th>GP</th><th>G</th><th>A</th><th>P</th><th>+/-</th><th>PIM</th><th>PPG</th><th>GWG</th><th>SOG</th><th>Playoffs G-A-P</th></tr></thead>
+          <tbody>
+            {sk.map((r) => (
+              <tr key={r.year} className={r.cur ? "you" : ""}>
+                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age}</td><td>{r.gp}</td><td>{r.g}</td><td>{r.a}</td><td><b>{r.pts}</b></td><td>{r.pm > 0 ? `+${r.pm}` : r.pm}</td><td>{r.pim}</td><td>{r.ppg}</td><td>{r.gwg}</td><td>{r.sog}</td>
+                <td>{"po" in r && r.po ? `${r.po.g}-${r.po.a}-${r.po.pts}` : "–"}</td>
+              </tr>
+            ))}
+            {sk.length > 1 && <tr><td className="l"><b>Career</b></td><td /><td /><td>{sum(sk.map((r) => r.gp))}</td><td>{sum(sk.map((r) => r.g))}</td><td>{sum(sk.map((r) => r.a))}</td><td><b>{sum(sk.map((r) => r.pts))}</b></td><td>{sum(sk.map((r) => r.pm))}</td><td>{sum(sk.map((r) => r.pim))}</td><td>{sum(sk.map((r) => r.ppg))}</td><td>{sum(sk.map((r) => r.gwg))}</td><td>{sum(sk.map((r) => r.sog))}</td><td /></tr>}
+          </tbody>
+        </table></div>
+      )}
+      {p.goalie && gl.length > 0 && (
+        <div className="scroll"><table>
+          <thead><tr><th className="l">Season</th><th className="l">Team</th><th>Age</th><th>GP</th><th>W-L-OTL</th><th>SA</th><th>SV%</th><th>GAA</th><th>SO</th></tr></thead>
+          <tbody>
+            {gl.map((r) => (
+              <tr key={r.year} className={r.cur ? "you" : ""}>
+                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age}</td><td>{r.gp}</td><td>{r.w}-{r.l}-{r.otl}</td><td>{r.sa}</td><td><b>{pct(r.sv / Math.max(1, r.sa))}</b></td><td>{per60(r.ga, r.toi)}</td><td>{r.so}</td>
+              </tr>
+            ))}
+            {gl.length > 1 && <tr><td className="l"><b>Career</b></td><td /><td /><td>{sum(gl.map((r) => r.gp))}</td><td>{sum(gl.map((r) => r.w))}-{sum(gl.map((r) => r.l))}-{sum(gl.map((r) => r.otl))}</td><td>{sum(gl.map((r) => r.sa))}</td><td><b>{pct(sum(gl.map((r) => r.sv)) / Math.max(1, sum(gl.map((r) => r.sa))))}</b></td><td>{per60(sum(gl.map((r) => r.ga)), sum(gl.map((r) => r.toi)))}</td><td>{sum(gl.map((r) => r.so))}</td></tr>}
+          </tbody>
+        </table></div>
+      )}
+      {!sk.length && !gl.length && <p className="note">No NHL games played yet.</p>}
+    </div>
   );
 }
 

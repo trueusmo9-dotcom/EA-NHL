@@ -14,10 +14,10 @@ const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.len
 function snapshot(label: string) {
   const active = s.teams.flatMap((t) => t.players);
   const top = [...active].sort((a, b) => overall(b) - overall(a)).slice(0, 50);
-  const pays = s.teams.map(payroll);
+  const pays = s.teams.filter((t) => t.id !== s.userTeamId || true).map(payroll);
   const sizes = s.teams.map((t) => t.players.length);
   const { ceiling, floor } = capFor(s.year);
-  console.log(`${label.padEnd(22)} active ${active.length} (${Math.min(...sizes)}-${Math.max(...sizes)}/team) · avg OVR ${avg(active.map(overall)).toFixed(1)} · top-50 OVR ${avg(top.map(overall)).toFixed(1)} · avg age ${avg(active.map((p) => p.age)).toFixed(1)} · payroll $${Math.min(...pays).toFixed(1)}–${Math.max(...pays).toFixed(1)}M (cap $${floor}–${ceiling}M) · FA ${s.freeAgents.length} · retired ${s.retired.length}`);
+  console.log(`${label.padEnd(22)} active ${active.length} (${Math.min(...sizes)}-${Math.max(...sizes)}/team) · avg OVR ${avg(active.map(overall)).toFixed(1)} · top-50 OVR ${avg(top.map(overall)).toFixed(1)} · avg age ${avg(active.map((p) => p.age)).toFixed(1)} · payroll $${Math.min(...pays).toFixed(1)}–${Math.max(...pays).toFixed(1)}M avg $${avg(pays).toFixed(1)}M (cap $${floor}–${ceiling}M) · FA ${s.freeAgents.length} · retired ${s.retired.length}`);
 }
 
 snapshot(`Start ${s.year}`);

@@ -6,7 +6,7 @@
 import { overall } from "./ratings.js";
 import { askingSalary, capFor, playerValue, scoutedPotential } from "./players.js";
 import { addNews, payroll, standings, type Season } from "./season.js";
-import { contractYear, MAX_ACTIVE, nextPayroll } from "./offseason.js";
+import { activeCount, contractYear, MAX_ACTIVE, nextPayroll } from "./offseason.js";
 import type { DraftPick, Player, Team } from "./types.js";
 
 export type Asset = { kind: "player"; id: string } | { kind: "pick"; pick: DraftPick };
@@ -32,7 +32,7 @@ export function assetValue(s: Season, teamId: string, a: Asset, owner: Team): nu
     let v = playerValue(p, pot);
     // contract: paying less than market is worth something, overpaying costs
     if (p.contract) {
-      const surplus = askingSalary(p, contractYear(s), s.salaryScale) - p.contract.salary;
+      const surplus = askingSalary(p, contractYear(s), s.market) - p.contract.salary;
       v += surplus * Math.min(3, Math.max(1, p.contract.years)) * 0.9;
     }
     return Math.max(0.5, v);
@@ -66,7 +66,7 @@ export function evaluateTrade(s: Season, partnerId: string, give: Asset[], get: 
   // rosters and cap after the deal
   const players = (t: Team, list: Asset[]) => list.filter((a) => a.kind === "player").map((a) => findPlayer(t, (a as { id: string }).id)!);
   const outU = players(user, give), outA = players(ai, get);
-  const activeAfter = (t: Team, out: Player[], inn: Player[]) => t.players.length - out.filter((p) => t.players.includes(p)).length + inn.length;
+  const activeAfter = (t: Team, out: Player[], inn: Player[]) => activeCount(s, t) - out.filter((p) => t.players.includes(p) && !s.injuries[p.id]).length + inn.filter((p) => !s.injuries[p.id]).length;
   if (activeAfter(user, outU, outA) > MAX_ACTIVE) return fail(`That would put you over ${MAX_ACTIVE} active players. Send someone to the minors first.`);
   const inSeason = s.phase === "regular" || s.phase === "playoffs";
   const pay = (t: Team) => (inSeason ? payroll(t) : nextPayroll(t));

@@ -5,10 +5,13 @@ import { overall } from "./ratings.js";
 import type { Player, SkaterRatings } from "./types.js";
 
 /** Salary-cap figures by season end-year. 2027 and 2028 are the real NHL numbers; later years grow ~5%. */
-export function capFor(year: number): { ceiling: number; floor: number; min: number; max: number } {
+export function capFor(year: number): { ceiling: number; floor: number; min: number; max: number; elc: number } {
   let ceiling = year <= 2027 ? 104 : year === 2028 ? 113.5 : 113.5 * 1.05 ** (year - 2028);
   ceiling = Math.round(ceiling * 10) / 10;
-  return { ceiling, floor: Math.round(ceiling * 0.74 * 10) / 10, min: 0.85, max: Math.round(ceiling * 0.2 * 10) / 10 };
+  const floor = year <= 2027 ? 76.9 : year === 2028 ? 83.9 : Math.round(ceiling * 0.74 * 10) / 10;
+  // league minimum rises with the cap; entry-level deals sit just above it
+  const min = Math.round(0.85 * Math.max(1, ceiling / 104) * 40) / 40;
+  return { ceiling, floor, min, max: Math.round(ceiling * 0.2 * 10) / 10, elc: Math.round((min + 0.1) * 40) / 40 };
 }
 
 const clampR = (x: number) => Math.round(Math.max(20, Math.min(99, x)));
@@ -44,15 +47,32 @@ export function playerValue(p: Player, potentialView?: number): number {
   return Math.max(0, (now ** 1.35 / 3 + upside) * goalieAdj - agePenalty);
 }
 
-/** Market salary (millions) for a player of this quality and age. */
-export function askingSalary(p: Player, year: number, leagueScale = 1): number {
+/** League rating distribution that salaries are priced against. */
+export interface Market { scale: number; ref: { skater: number; goalie: number; skaterSd: number; goalieSd: number } }
+const DEFAULT_MARKET: Market = { scale: 1, ref: { skater: 49, goalie: 50, skaterSd: 8, goalieSd: 8 } };
+
+/** Mean and spread of active skaters' and goalies' overall ratings. */
+export function leagueAverages(teams: { players: Player[] }[]) {
+  const sk = teams.flatMap((t) => t.players.filter((p) => p.skater)).map(overall);
+  const gl = teams.flatMap((t) => t.players.filter((p) => p.goalie)).map(overall);
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const sd = (xs: number[]) => { const m = mean(xs); return Math.sqrt(mean(xs.map((x) => (x - m) ** 2))) || 8; };
+  return { skater: mean(sk), goalie: mean(gl), skaterSd: sd(sk), goalieSd: sd(gl) };
+}
+
+/**
+ * Market salary (millions). Priced by how a player ranks against the league, not his raw
+ * rating: a top-5 player asks ~16% of the cap, a top-50 player ~8%, an average regular
+ * a bit over the minimum. Older players take less; young risers ask a little more.
+ */
+export function askingSalary(p: Player, year: number, market: Market = DEFAULT_MARKET): number {
   const { min, max, ceiling } = capFor(year);
   const ovr = overall(p);
-  const scale = (ceiling / 104) * leagueScale;
-  let s = 0.85 + 15.5 * Math.max(0, (ovr - 45) / 37) ** 2.3;
-  if (p.age >= 33) s *= 0.75; else if (p.age >= 31) s *= 0.9;
-  if (p.age <= 23 && (p.potential ?? ovr) > ovr + 5) s *= 1.08;
-  return Math.round(Math.max(min, Math.min(max, s * scale)) * 20) / 20;
+  const z = p.goalie ? (ovr - market.ref.goalie) / market.ref.goalieSd : (ovr - market.ref.skater) / market.ref.skaterSd;
+  let excess = 0.16 * ceiling * Math.max(0, Math.min(1, (z + 0.8) / 3.6)) ** 1.6 * market.scale;
+  if (p.age >= 33) excess *= 0.75; else if (p.age >= 31) excess *= 0.9;
+  if (p.age <= 23 && (p.potential ?? ovr) > ovr + 5) excess *= 1.08;
+  return Math.round(Math.min(max, min + excess) * 20) / 20;
 }
 
 /** Contract length a player wants: younger stars want term, veterans take what they can. */
@@ -69,22 +89,34 @@ export function askingYears(p: Player): number {
  * Gives every player in a fresh league a contract, scaled so payrolls sit near real NHL
  * levels. Returns that scale, which all later contracts use so payrolls stay there.
  */
-export function assignInitialContracts(teams: { players: Player[] }[], year: number, rng: Rng): number {
-  const { ceiling } = capFor(year);
+export function assignInitialContracts(teams: { players: Player[] }[], year: number, rng: Rng): Market {
+  const { ceiling, max: maxSalary } = capFor(year);
+  const ref = leagueAverages(teams);
   for (const t of teams) for (const p of t.players) {
-    const ask = askingSalary(p, year);
+    const ask = askingSalary(p, year, { scale: 1, ref });
     const elc = p.age <= 21;
     p.contract = elc
       ? { salary: 0.95, years: rng.int(1, 3), elc: true }
       : { salary: Math.round(ask * (0.8 + rng.next() * 0.45) * 20) / 20, years: rng.int(1, Math.max(1, askingYears(p))) };
   }
-  // scale so the average payroll is ~88% of the cap, then trim anyone over
+  // scale the amount above the minimum so the average payroll is ~88% of the cap, then trim anyone over
+  const { min } = capFor(year);
   const payroll = (t: { players: Player[] }) => t.players.reduce((s, p) => s + (p.contract?.salary ?? 0), 0);
-  const avg = teams.reduce((s, t) => s + payroll(t), 0) / teams.length;
-  const elcTotal = teams.reduce((s, t) => s + t.players.filter((p) => p.contract!.elc).reduce((x, p) => x + p.contract!.salary, 0), 0) / teams.length;
-  const k = (ceiling * 0.88 - elcTotal) / (avg - elcTotal);
+  const all = teams.flatMap((t) => t.players);
+  const elc = all.filter((p) => p.contract!.elc), vets = all.filter((p) => !p.contract!.elc);
+  const target = ceiling * 0.88 * teams.length - elc.reduce((s, p) => s + p.contract!.salary, 0) - vets.length * min;
+  const excess = vets.reduce((s, p) => s + Math.max(0, p.contract!.salary - min), 0);
+  const k = target / Math.max(1, excess);
   for (const t of teams) {
-    for (const p of t.players) if (!p.contract!.elc) p.contract!.salary = Math.max(0.85, Math.round(p.contract!.salary * k * 20) / 20);
+    for (const p of t.players) if (!p.contract!.elc) p.contract!.salary = Math.min(maxSalary, Math.round((min + Math.max(0, p.contract!.salary - min) * k) * 20) / 20);
+    // teams must reach the floor: under-spenders overpaid somebody
+    const { floor } = capFor(year);
+    const short = floor + 2 - payroll(t);
+    if (short > 0) {
+      const vets = t.players.filter((p) => !p.contract!.elc).sort((a, b) => b.contract!.salary - a.contract!.salary).slice(0, 8);
+      const tot = vets.reduce((s, p) => s + p.contract!.salary, 0);
+      for (const p of vets) p.contract!.salary = Math.min(maxSalary, Math.round(p.contract!.salary * (1 + short / tot) * 20) / 20);
+    }
     const over = payroll(t) - ceiling * 0.97;
     if (over > 0) {
       const big = t.players.filter((p) => !p.contract!.elc);
@@ -92,7 +124,8 @@ export function assignInitialContracts(teams: { players: Player[] }[], year: num
       for (const p of big) p.contract!.salary = Math.max(0.85, Math.round(p.contract!.salary * (1 - over / tot) * 20) / 20);
     }
   }
-  return k;
+  // new deals in a rising-cap league run ~10% richer than the founding contracts
+  return { scale: k * 1.25, ref };
 }
 
 // ------------------------------------------------------------- development

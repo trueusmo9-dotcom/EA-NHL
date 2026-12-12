@@ -1,33 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  dayDate, playerStats, ROUND_NAMES, simDay, standings,
+  dayDate, finishDraft, finishFreeAgency, finishResigning, playerStats, ROUND_NAMES, simDay, simDraft,
+  standings, startNewSeason, startOffseason,
   type Player, type Season, type StoredGame, type Team,
 } from "../engine/index.js";
-import { freshSeason, loadSeason, saveSeason, startLeague, storageUsed } from "./store";
+import { compressOldGames, freshSeason, loadGame, loadSeason, saveArchive, saveSeason, startLeague, storageUsed } from "./store";
 import { BoxScore, Home, Leaders, Playoffs, Roster, Schedule, Standings } from "./views";
 import { PlayerPage, Stats } from "./stats";
 import { Lines } from "./lines";
+import { Contracts, Draft, FreeAgents, Staff, Trades } from "./office";
+import { History, Records, SeasonPage } from "./history";
 
 export interface Ctx {
   season: Season;
   teams: Map<string, Team>;
+  /** Everyone the league knows: rostered (teamId), minors, free agents ("fa"), draft class ("draft"), retired ("ret"). */
   players: Map<string, Player & { teamId: string }>;
   table: ReturnType<typeof standings>;
   stats: ReturnType<typeof playerStats>;
-  /** Bumps after every sim batch; use it to recompute derived data. */
   version: number;
   go: (hash: string) => void;
+  /** Save after an edit and refresh the screens. */
+  commit: () => Promise<void>;
+  busy: boolean;
 }
 
-const TABS = [
-  ["home", "Home"], ["standings", "Standings"], ["schedule", "Schedule"],
-  ["playoffs", "Playoffs"], ["lines", "Lines"], ["roster", "Roster"], ["stats", "Stats"], ["leaders", "Leaders"],
-] as const;
+const NAV: [string, string, string[]][] = [
+  ["home", "Home", ["home"]],
+  ["standings", "Standings", ["standings"]],
+  ["schedule", "Schedule", ["schedule"]],
+  ["playoffs", "Playoffs", ["playoffs"]],
+  ["lines", "Team", ["lines", "roster", "contracts", "staff"]],
+  ["stats", "Stats", ["stats", "leaders"]],
+  ["trades", "Front office", ["trades", "freeagents", "draft"]],
+  ["history", "History", ["history", "records"]],
+];
+const SUB: Record<string, string> = {
+  lines: "Lines", roster: "Roster", contracts: "Contracts", staff: "Staff", stats: "Stats", leaders: "Leaders",
+  trades: "Trades", freeagents: "Free agents", draft: "Draft", history: "Seasons", records: "Records",
+};
 
 const readHash = () => location.hash.replace(/^#/, "") || "home";
 const tick = () => new Promise((r) => setTimeout(r, 0));
+export const seasonLabel = (year: number) => `${year - 1}–${String(year).slice(2)}`;
 
-/** Loads the saved league (or starts one), then hands off to the game. */
 export function App() {
   const [season, setSeason] = useState<Season | null>(null);
   useEffect(() => {
@@ -59,99 +75,145 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   useEffect(() => { storageUsed().then(setUsed); }, [version]);
 
   /* eslint-disable react-hooks/exhaustive-deps */
-  const teams = useMemo(() => new Map(season.teams.map((t) => [t.id, t])), [season]);
+  const teams = useMemo(() => new Map(season.teams.map((t) => [t.id, t])), [season, version]);
   const players = useMemo(() => {
     const m = new Map<string, Player & { teamId: string }>();
-    for (const t of season.teams) for (const p of t.players) m.set(p.id, { ...p, teamId: t.id });
+    for (const p of season.retired) m.set(p.id, { ...p, teamId: "ret" });
+    for (const p of season.draft?.prospects ?? []) m.set(p.id, { ...p, teamId: "draft" });
+    for (const p of season.freeAgents) m.set(p.id, { ...p, teamId: "fa" });
+    for (const t of season.teams) for (const p of [...t.players, ...(t.reserves ?? [])]) m.set(p.id, { ...p, teamId: t.id });
     return m;
-  }, [season, version]); // call-ups join rosters mid-season
+  }, [season, version]);
   const table = useMemo(() => standings(season), [season, version]);
   const stats = useMemo(() => playerStats(season), [season, version]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
   const go = (h: string) => { location.hash = h; };
-  /** Save after an edit (lines, settings) and refresh the screens. */
   const commit = async () => { setVersion((v) => v + 1); setSaveFailed(!(await saveSeason(season))); };
-  const ctx: Ctx = { season, teams, players, table, stats, version, go };
+  const ctx: Ctx = { season, teams, players, table, stats, version, go, commit, busy };
 
-  /** Sim day by day until `done` says stop, keeping the page responsive. */
   async function simUntil(done: (s: Season, days: number) => boolean) {
     if (busy) return;
     setBusy(true);
     stop.current = false;
-    for (let n = 0; season.phase !== "done" && !stop.current && !done(season, n); n++) {
+    for (let n = 0; (season.phase === "regular" || season.phase === "playoffs") && !stop.current && !done(season, n); n++) {
       simDay(season);
       if (n % 3 === 2) { setVersion((v) => v + 1); await tick(); }
     }
-    setVersion((v) => v + 1);
-    setSaveFailed(!(await saveSeason(season)));
+    await commit();
     setBusy(false);
+  }
+
+  /** Run an off-season step, save, and optionally jump to a screen. */
+  async function step(fn: () => void | Promise<void>, to?: string) {
+    if (busy) return;
+    setBusy(true);
+    await tick();
+    await fn();
+    await commit();
+    setBusy(false);
+    if (to) go(to);
   }
 
   const phase = season.phase;
   const user = teams.get(season.userTeamId)!;
-  const tab = route.startsWith("game-") ? "schedule" : route.startsWith("player-") ? "stats" : route;
   const roundNo = season.playoffs.length;
+  const d = season.draft;
+  const userOnClock = phase === "draft" && d && d.current < d.order.length && d.order[d.current]!.teamId === season.userTeamId;
+  const next = seasonLabel(season.year + 1);
 
   let status: string;
   if (phase === "regular") status = `${dayDate(season, season.currentDay)} · Day ${season.currentDay + 1} of ${season.dayCount}`;
   else if (phase === "playoffs") status = `Playoffs · ${ROUND_NAMES[roundNo - 1]}`;
-  else status = `Champions: ${teams.get(season.champion!)!.abbrev}`;
+  else if (phase === "done") status = `Champions: ${teams.get(season.champion!)!.abbrev}`;
+  else if (phase === "draft") status = d && d.current < d.order.length ? `${season.year} draft · pick ${d.current + 1}` : `${season.year} draft complete`;
+  else if (phase === "resign") status = "Off-season · re-signing";
+  else if (phase === "freeagency") status = "Off-season · free agency";
+  else status = `Training camp · ${next}`;
+
+  const actions = busy ? <button onClick={() => { stop.current = true; }}>Stop</button>
+    : phase === "regular" ? <>
+        <button onClick={() => simUntil((_, n) => n >= 1)}>Sim day</button>
+        <button onClick={() => simUntil((_, n) => n >= 7)}>Sim week</button>
+        <button onClick={() => simUntil((s) => s.phase !== "regular")}>Sim to playoffs</button>
+      </>
+    : phase === "playoffs" ? <>
+        <button onClick={() => simUntil((_, n) => n >= 1)}>Sim day</button>
+        <button onClick={() => simUntil((s) => s.playoffs.length > roundNo)}>Sim round</button>
+        <button onClick={() => simUntil(() => false)}>Sim to the Cup</button>
+      </>
+    : phase === "done" ? <button onClick={() => step(async () => {
+        const archive = startOffseason(season);
+        await saveArchive(season, archive);
+        await compressOldGames(season);
+      }, "draft")}>Start off-season</button>
+    : phase === "draft" ? <>
+        {d && d.current < d.order.length && !userOnClock && <button onClick={() => step(() => simDraft(season), "draft")}>Sim to my pick</button>}
+        {userOnClock && <button onClick={() => go("draft")}>You're on the clock</button>}
+        <button onClick={() => step(() => finishDraft(season), "contracts")}>{d && d.current < d.order.length ? "Auto-finish draft" : "Continue to re-signing"}</button>
+      </>
+    : phase === "resign" ? <button onClick={() => step(() => finishResigning(season), "freeagents")}>Continue to free agency</button>
+    : phase === "freeagency" ? <button onClick={() => step(() => finishFreeAgency(season), "home")}>Finish free agency</button>
+    : <button onClick={() => step(() => startNewSeason(season), "home")}>Start the {next} season</button>;
+
+  const group = route.startsWith("game-") ? "schedule" : route.startsWith("player-") ? "stats" : route.startsWith("season-") ? "history"
+    : NAV.find(([, , r]) => r.includes(route))?.[0] ?? "home";
+  const subs = NAV.find(([id]) => id === group)?.[2] ?? [];
 
   let view;
-  if (route.startsWith("game-")) {
-    const g: StoredGame | undefined = season.results[route.slice(5)];
-    view = g ? <BoxScore ctx={ctx} game={g} /> : <p>That game hasn't been played yet.</p>;
-  } else if (route.startsWith("player-")) {
+  if (route.startsWith("game-")) view = <GameRoute key={route} ctx={ctx} id={route.slice(5)} />;
+  else if (route.startsWith("player-")) {
     const id = route.slice(7);
     view = players.has(id) ? <PlayerPage key={id} ctx={ctx} id={id} /> : <p>Player not found.</p>;
-  } else if (route === "standings") view = <Standings ctx={ctx} />;
-  else if (route === "schedule") view = <Schedule ctx={ctx} />;
-  else if (route === "playoffs") view = <Playoffs ctx={ctx} />;
-  else if (route === "roster") view = <Roster ctx={ctx} />;
-  else if (route === "lines") view = <Lines ctx={ctx} commit={commit} />;
-  else if (route === "stats") view = <Stats ctx={ctx} />;
-  else if (route === "leaders") view = <Leaders ctx={ctx} />;
-  else view = <Home ctx={ctx} />;
+  } else if (route.startsWith("season-")) view = <SeasonPage ctx={ctx} year={Number(route.slice(7))} />;
+  else view = ({
+    standings: <Standings ctx={ctx} />, schedule: <Schedule ctx={ctx} />, playoffs: <Playoffs ctx={ctx} />,
+    roster: <Roster ctx={ctx} />, lines: <Lines ctx={ctx} commit={commit} />, contracts: <Contracts ctx={ctx} />,
+    staff: <Staff ctx={ctx} />, stats: <Stats ctx={ctx} />, leaders: <Leaders ctx={ctx} />, trades: <Trades ctx={ctx} />,
+    freeagents: <FreeAgents ctx={ctx} />, draft: <Draft ctx={ctx} />, history: <History ctx={ctx} />, records: <Records ctx={ctx} />,
+  } as Record<string, JSX.Element>)[route] ?? <Home ctx={ctx} />;
 
   return (
     <>
       <header className="top">
         <div className="in">
-          <div className="brand">EA-NHL<small>{season.year - 1}–{String(season.year).slice(2)} · {user.name}</small></div>
+          <div className="brand">EA-NHL<small>{seasonLabel(season.year)} · {user.name}</small></div>
           <div className="sim">
             <span className="day">{status}</span>
-            {busy ? <button onClick={() => { stop.current = true; }}>Stop</button>
-              : phase === "regular" ? <>
-                  <button onClick={() => simUntil((_, n) => n >= 1)}>Sim day</button>
-                  <button onClick={() => simUntil((_, n) => n >= 7)}>Sim week</button>
-                  <button onClick={() => simUntil((s) => s.phase !== "regular")}>Sim to playoffs</button>
-                </>
-              : phase === "playoffs" ? <>
-                  <button onClick={() => simUntil((_, n) => n >= 1)}>Sim day</button>
-                  <button onClick={() => simUntil((s) => s.playoffs.length > roundNo)}>Sim round</button>
-                  <button onClick={() => simUntil(() => false)}>Sim to the Cup</button>
-                </>
-              : null}
+            {actions}
             <button className="ghost" disabled={busy} onClick={() => setNewOpen(true)}>New league</button>
           </div>
           <nav>
-            {TABS.map(([id, label]) => (
-              <a key={id} href={`#${id}`} className={tab === id ? "on" : ""}>{label}</a>
+            {NAV.map(([id, label, r]) => (
+              <a key={id} href={`#${r[0]}`} className={group === id ? "on" : ""}>{label}</a>
             ))}
           </nav>
         </div>
       </header>
+      {subs.length > 1 && (
+        <div className="subnav"><div className="in">
+          {subs.map((r) => <a key={r} href={`#${r}`} className={route === r ? "on" : ""}>{SUB[r]}</a>)}
+        </div></div>
+      )}
       <main>
         {saveFailed && <div className="banner">This browser isn't saving the league, so it will reset if you reload the page.</div>}
         {view}
         <p className="note foot">
-          Saved in this browser{used !== null ? ` · ${(used / 1048576).toFixed(1)} MB used` : ""} · {Object.keys(season.results).length} games on record
+          Saved in this browser{used !== null ? ` · ${(used / 1048576).toFixed(1)} MB used` : ""} · {season.history.length} past season{season.history.length === 1 ? "" : "s"} · box scores kept for 5 seasons (record games forever)
         </p>
       </main>
       {newOpen && <NewLeague current={season} onStart={(s) => { setNewOpen(false); onNew(s); }} onClose={() => setNewOpen(false)} />}
     </>
   );
+}
+
+/** Box score, loading it from storage if it's from a past season. */
+function GameRoute({ ctx, id }: { ctx: Ctx; id: string }) {
+  const [g, setG] = useState<StoredGame | null | undefined>(ctx.season.results[id]);
+  useEffect(() => { if (!g) loadGame(ctx.season, id).then(setG); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (g === undefined) return <p>Loading box score…</p>;
+  if (g === null) return <p>That box score isn't available. Box scores are kept for five seasons, plus every record-setting game.</p>;
+  return <BoxScore ctx={ctx} game={g} />;
 }
 
 function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s: Season) => void; onClose: () => void }) {
@@ -161,7 +223,7 @@ function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s
     <div className="dlg" role="dialog" aria-modal="true" aria-label="New league" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
         <h2>New league</h2>
-        <p className="note">Starts a fresh season with newly generated players. Your current league will be replaced.</p>
+        <p className="note">Starts a fresh league with newly generated players. Your current league and all its history will be replaced.</p>
         {divisions.map((d) => (
           <div key={d}>
             <h3 style={{ marginTop: 12 }}>{d}</h3>

@@ -15,8 +15,11 @@ import {
 } from "./season.js";
 import type { Player, Position, Staff, Team } from "./types.js";
 
-/** NHL active roster limit. */
+/** NHL active roster limit. Players on injured reserve don't count against it. */
 export const MAX_ACTIVE = 23;
+
+/** Healthy players on the active roster (what counts against the 23-man limit). */
+export const activeCount = (s: Season, t: Team) => t.players.filter((p) => !s.injuries[p.id]).length;
 export const ROUNDS = 7;
 
 const rngFor = (s: Season, salt: number) => new Rng((s.seed * 31 + s.year * 1009 + salt) >>> 0);
@@ -235,7 +238,7 @@ export const expiring = (t: Team) => allTeamPlayers(t).filter((p) => p.contract 
 
 /** What a player wants to re-sign with his current team. */
 export function resignAsk(s: Season, p: Player) {
-  return { salary: askingSalary(p, contractYear(s), s.salaryScale), years: askingYears(p) };
+  return { salary: askingSalary(p, contractYear(s), s.market), years: askingYears(p) };
 }
 
 /** Payroll for next season if these extra salaries were added. */
@@ -287,8 +290,9 @@ export function faAsk(s: Season, p: Player, teamId: string) {
   const last = s.history[s.history.length - 1];
   const row = last?.standings.find((x) => x.teamId === teamId);
   const pct = row ? row.pts / (2 * Math.max(1, row.gp)) : 0.5;
-  const base = askingSalary(p, contractYear(s), s.salaryScale);
-  const salary = Math.max(capFor(contractYear(s)).min, Math.round(base * (1.08 - 0.25 * (pct - 0.5)) * 20) / 20);
+  const base = askingSalary(p, contractYear(s), s.market);
+  const { min, max } = capFor(contractYear(s));
+  const salary = Math.min(max, Math.max(min, Math.round(base * (1.08 - 0.25 * (pct - 0.5)) * 20) / 20));
   return { salary, years: askingYears(p) };
 }
 
@@ -302,7 +306,7 @@ export function offerContract(s: Season, teamId: string, playerId: string, salar
   const t = s.teams.find((x) => x.id === teamId)!;
   const p = s.freeAgents.find((x) => x.id === playerId);
   if (!p) return "He's no longer available.";
-  if (t.players.length >= MAX_ACTIVE) return `Your active roster is full (${MAX_ACTIVE}). Send someone to the minors first.`;
+  if (activeCount(s, t) >= MAX_ACTIVE) return `Your active roster is full (${MAX_ACTIVE} healthy players). Send someone to the minors first.`;
   if (salary > capRoom(s, t)) return `Not enough cap space ($${capRoom(s, t).toFixed(2)}M available).`;
   const ask = faAsk(s, p, teamId);
   if (salary < ask.salary) return `${p.name} wants at least $${ask.salary.toFixed(2)}M.`;
@@ -346,7 +350,7 @@ export function aiRosterMoves(s: Season, autoUser = false) {
       const same = t.players.filter((p) => group(p) === group(r));
       const worst = same.reduce((w, p) => (overall(p) < overall(w) ? p : w), same[0]!);
       if (r.age >= 20 && worst && overall(r) >= overall(worst) + 3) {
-        r.contract ??= { salary: 0.95, years: 3, elc: true };
+        r.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true };
         t.reserves!.splice(t.reserves!.indexOf(r), 1);
         t.players.push(r);
         if (t.players.length > MAX_ACTIVE || same.length >= NEED[group(r)]! + 1) {
@@ -388,7 +392,7 @@ export function ensureDressable(s: Season, t: Team) {
   for (const g of ["G", "D", "F"] as const) {
     while (t.players.filter((p) => group(p) === g).length < MIN[g]!) {
       const farm = (t.reserves ?? []).filter((p) => group(p) === g).sort((a, b) => overall(b) - overall(a))[0];
-      if (farm) { t.reserves!.splice(t.reserves!.indexOf(farm), 1); farm.contract ??= { salary: 0.95, years: 3, elc: true }; t.players.push(farm); continue; }
+      if (farm) { t.reserves!.splice(t.reserves!.indexOf(farm), 1); farm.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true }; t.players.push(farm); continue; }
       const p = makePlayer(rng, g === "G" ? "G" : g === "D" ? "D" : rng.pick(["C", "LW", "RW"] as Position[]), 40, newId(s, "x"), rng.int(23, 30));
       p.contract = { salary: capFor(contractYear(s)).min, years: 1 };
       t.players.push(p);
@@ -403,6 +407,8 @@ export function finishFreeAgency(s: Season, autoUser = false) {
   // the free-agent pool keeps the best 150
   const now = [...s.freeAgents].sort((a, b) => overall(b) - overall(a)).slice(0, 120);
   const upside = s.freeAgents.filter((p) => !now.includes(p)).sort((a, b) => playerValue(b) - playerValue(a)).slice(0, 30);
+  const kept = new Set([...now, ...upside]);
+  for (const p of s.freeAgents) if (!kept.has(p)) { p.retiredYear = s.year; s.retired.push(p); }
   s.freeAgents = [...now, ...upside];
   trainingCamp(s);
   s.phase = "preseason";
@@ -473,10 +479,12 @@ function enforceCap(s: Season, t: Team) {
   }
   while (pay() < floor && t.players.length < MAX_ACTIVE) {
     const fa = s.freeAgents.map((p) => ({ p, ask: faAsk(s, p, t.id) })).filter((x) => x.ask.salary <= ceiling - pay())
-      .sort((a, b) => playerValue(b.p) - playerValue(a.p))[0];
+      .sort((a, b) => overall(b.p) - overall(a.p))[0];
     if (!fa) break;
     sign(s, t, fa.p, fa.ask.salary, fa.ask.years);
   }
+  // Still short with a thin market? As in the NHL, the shortfall is paid to the players as a
+  // lump sum after the season; cap hits don't change.
 }
 
 // --------------------------------------------------------------- new season
@@ -498,6 +506,13 @@ export function startNewSeason(s: Season) {
   s.phase = "regular";
   for (const t of s.teams) {
     ensureDressable(s, t);
+    if (t.id !== s.userTeamId) enforceCap(s, t);
+    ensureDressable(s, t);
+    const before = new Set(t.players.map((p) => p.id));
+    trimActive(t);
+    if (t.id === s.userTeamId) {
+      for (const p of t.reserves ?? []) if (before.has(p.id)) addNews(s, `${t.abbrev} send ${p.name} to the minors to get down to ${MAX_ACTIVE} players`, "signing", t.id);
+    }
     const auto = t.settings?.autoLines ?? true;
     t.lineup = auto ? autoLineup(t.players) : repairLineup(t.lineup, t.players, new Set());
     t.tonight = undefined;
@@ -513,10 +528,10 @@ export function moveRoster(s: Season, playerId: string, toActive: boolean): stri
   if (toActive) {
     const p = t.reserves.find((x) => x.id === playerId);
     if (!p) return "Not in the minors.";
-    if (t.players.length >= MAX_ACTIVE) return `Active roster is full (${MAX_ACTIVE}).`;
+    if (activeCount(s, t) >= MAX_ACTIVE) return `Active roster is full (${MAX_ACTIVE} healthy players).`;
     const salary = p.contract?.salary ?? 0.95;
     if (salary > capFor(contractYear(s)).ceiling - (s.phase === "regular" || s.phase === "playoffs" ? payroll(t) : nextPayroll(t))) return "Not enough cap space to call him up.";
-    p.contract ??= { salary: 0.95, years: 3, elc: true };
+    p.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true };
     t.reserves.splice(t.reserves.indexOf(p), 1);
     t.players.push(p);
     addNews(s, `${t.abbrev} call up ${p.name}`, "signing", t.id);

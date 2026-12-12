@@ -5,7 +5,7 @@
 import { Rng } from "./rng.js";
 import { simulateGame } from "./gameSim.js";
 import { autoLineup, generateLeague, makePlayer, repairLineup } from "./generate.js";
-import { assignInitialContracts, askingSalary, capFor } from "./players.js";
+import { assignInitialContracts, askingSalary, capFor, leagueAverages, type Market } from "./players.js";
 import { makeStaffPool } from "./staff.js";
 import { updateGameRecords, type GameRecord } from "./records.js";
 import { computeAwards } from "./awards.js";
@@ -68,7 +68,7 @@ export interface DraftState {
   lottery: { teamId: string; from: number; to: number }[];
 }
 
-export interface NewsItem { year: number; day: number; text: string; teamId?: string; kind?: "trade" | "signing" | "record" | "award" | "injury" | "draft" | "retire" | "staff" }
+export interface NewsItem { year: number; day: number; text: string; teamId?: string; off?: boolean; kind?: "trade" | "signing" | "record" | "award" | "injury" | "draft" | "retire" | "staff" }
 
 export interface Season {
   version: 4;
@@ -100,9 +100,9 @@ export interface Season {
   /** Training-camp rating changes, shown during the preseason. */
   camp?: { playerId: string; name: string; teamId: string; delta: number; ovr: number }[];
   /** League-average overall (active skaters, active goalies) at creation; development is re-centred on these each summer. */
-  ratingTargets: { skater: number; goalie: number };
-  /** Pricing factor so new contracts match the founding league's payroll levels. */
-  salaryScale: number;
+  ratingTargets: { skater: number; goalie: number; skaterSd: number; goalieSd: number };
+  /** Salary pricing calibrated to the founding league's payrolls; every contract uses it. */
+  market: Market;
   /** Rating drift removed at the last training camp (diagnostics). */
   drift?: { skater: number; goalie: number };
   /** Last day trades are allowed in the regular season. */
@@ -122,7 +122,7 @@ export const ROUND_NAMES = ["First round", "Second round", "Conference final", "
 export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR): Season {
   const rng = new Rng(seed + 7);
   const teams = generateLeague(seed);
-  const salaryScale = assignInitialContracts(teams, year, rng);
+  const market = assignInitialContracts(teams, year, rng);
   for (const t of teams) {
     // NHL limit is 23 active: the weakest extra forward starts in the minors
     while (t.players.length > 23) {
@@ -140,7 +140,7 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR):
   const positions: Position[] = ["C", "LW", "RW", "D", "D", "G"];
   for (let i = 0; i < 48; i++) {
     const p = makePlayer(rng, positions[i % positions.length]!, 40 + rng.normal(0, 6), `fa${++n}`, rng.int(22, 35));
-    p.contract = { salary: askingSalary(p, year, salaryScale), years: 1 };
+    p.contract = { salary: askingSalary(p, year, market), years: 1 };
     freeAgents.push(p);
   }
   const schedule = buildSchedule(teams, new Rng(seed + 1), `${year}-`);
@@ -153,17 +153,11 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR):
     history: [], gameRecords: {}, freeAgents, retired: [], news: [],
     staffPool: makeStaffPool(rng, year), tradeDeadlineDay: 150, nextId: 1,
     ratingTargets: leagueAverages(teams),
-    salaryScale,
+    market,
   };
 }
 
-/** Mean overall of active skaters and active goalies. */
-export function leagueAverages(teams: Team[]) {
-  const sk = teams.flatMap((t) => t.players.filter((p) => p.skater)).map(overall);
-  const gl = teams.flatMap((t) => t.players.filter((p) => p.goalie)).map(overall);
-  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-  return { skater: mean(sk), goalie: mean(gl) };
-}
+export { leagueAverages };
 
 /** New unique player id. */
 export const newId = (s: Season, prefix = "p") => `${prefix}${s.year}-${s.nextId++}`;
@@ -179,7 +173,8 @@ export function payroll(t: Team): number {
 }
 
 export function addNews(s: Season, text: string, kind?: NewsItem["kind"], teamId?: string) {
-  s.news.push({ year: s.year, day: s.currentDay, text, kind, teamId });
+  const off = s.phase !== "regular" && s.phase !== "playoffs";
+  s.news.push({ year: s.year, day: s.currentDay, text, kind, teamId, ...(off ? { off: true } : {}) });
   if (s.news.length > 400) s.news.splice(0, s.news.length - 400);
 }
 
@@ -283,7 +278,7 @@ function ensureHealthyRoster(season: Season, team: Team, rng: Rng) {
         .sort((a, b) => overall(b) - overall(a))[0];
       if (!farm) break;
       team.reserves.splice(team.reserves.indexOf(farm), 1);
-      farm.contract ??= { salary: 0.95, years: 3, elc: true }; // signing a draft pick to call him up
+      farm.contract ??= { salary: capFor(season.year).elc, years: 3, elc: true }; // signing a draft pick to call him up
       team.players.push(farm);
       if (team.id === season.userTeamId) addNews(season, `${team.abbrev} call up ${farm.name} (${farm.position}) from the minors`, "signing", team.id);
       have++;

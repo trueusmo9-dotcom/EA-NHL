@@ -187,3 +187,58 @@ tr.cut td { border-bottom: 3px solid var(--red) }
   .pc { padding: 4px 5px; font-size: 12px; min-height: 56px }
   .pc .pr { display: none }
 }
+
+/* ---------- sub-navigation ---------- */
+.subnav { background: var(--panel); border-bottom: 1px solid var(--line) }
+.subnav .in { max-width: 1240px; margin: 0 auto; padding: 0 16px; display: flex; gap: 4px; overflow-x: auto }
+.subnav a { flex: none; padding: 10px 14px; text-decoration: none; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent }
+.subnav a.on { color: var(--ink); border-color: var(--red) }
+
+/* ---------- front office ---------- */
+.capcard { margin-bottom: 12px }
+.capline { position: relative; height: 10px; background: var(--line); border-radius: 5px; margin-top: 12px }
+.capline span { display: block; height: 100%; background: var(--blue); border-radius: 5px }
+.capline i { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--muted) }
+.acts { display: inline-flex; gap: 6px }
+.acts button, td button { min-height: 36px; padding: 0 10px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); font-size: 14px }
+button.danger { background: var(--red); color: #fff; border-color: var(--red) }
+td select { min-height: 36px; background: var(--bg); color: var(--ink); border: 1px solid var(--line) }
+.picks { display: grid; gap: 6px }
+.picks div { display: flex; gap: 12px; flex-wrap: wrap }
+.offer { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0 }
+.offer label { display: flex; gap: 6px; align-items: center }
+.offer input, .offer select { font: inherit; font-size: 16px; min-height: 44px; width: 110px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 8px }
+.bar label select { margin-left: 6px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 0 10px }
+.meter { position: relative; height: 14px; background: var(--line); border-radius: 7px; margin: 8px 0 }
+.meter span { display: block; height: 100%; border-radius: 7px; transition: width .2s }
+.meter i { position: absolute; top: -3px; width: 2px; height: 20px; background: var(--ink) }
+.tside .tlist { max-height: 520px; overflow-y: auto; display: grid; gap: 2px }
+.trow { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 14px }
+.trow.on { background: color-mix(in srgb, var(--blue) 14%, transparent) }
+.trow input { width: 18px; height: 18px }
+.tn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.clock { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline }
+.clock b { font-family: var(--head); font-size: 24px }
+.clock.yours { background: var(--red); color: #fff }
+.ovrs { display: flex; gap: 10px }
+.ovr.pot { background: var(--panel); color: var(--ink) }
+.tag.award { background: #d89b00; color: #000; margin: 0 6px 6px 0 }
+
+/* ---------- home: off-season, awards, news ---------- */
+.steps ol { margin: 0 0 8px; padding-left: 22px; display: grid; gap: 6px }
+.steps li.past { color: var(--muted); text-decoration: line-through }
+.steps li.now b { color: var(--red) }
+.steps li span { display: block; font-size: 14px }
+.steps li a { font-size: 14px; font-weight: 600 }
+.awards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) }
+.awards div { display: flex; flex-direction: column; gap: 2px }
+.camp { display: flex; flex-wrap: wrap; gap: 6px }
+.camp span { padding: 4px 8px; border-radius: 6px; font-size: 14px }
+.camp .up { background: color-mix(in srgb, var(--win) 18%, transparent) }
+.camp .down { background: color-mix(in srgb, var(--red) 14%, transparent) }
+.news { max-height: 360px; overflow-y: auto }
+.news p { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 15px }
+.news p.mine { font-weight: 600 }
+
+.capcard .kf { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) }
+.capcard .kf b { font-size: 26px }

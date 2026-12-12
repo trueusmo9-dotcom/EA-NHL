@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  autoLineup, DEFAULT_SETTINGS, offenceRating, defenceRating, overall,
+  autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
   type Deployment, type Lineup, type Player, type TeamSettings,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
@@ -46,6 +46,10 @@ export function Lines({ ctx, commit }: { ctx: Ctx; commit: () => void }) {
   const { season, players } = ctx;
   const team = ctx.teams.get(season.userTeamId)!;
   const settings: TeamSettings = { ...DEFAULT_SETTINGS, ...team.settings };
+  // roster moves (trades, releases, off-season) can leave departed players in saved lines
+  const onRoster = new Set(team.players.map((p) => p.id));
+  const used = [...team.lineup.forwardLines.flat(), ...team.lineup.defencePairs.flat(), team.lineup.startingGoalie, team.lineup.backupGoalie];
+  if (used.some((id) => !onRoster.has(id))) team.lineup = repairLineup(team.lineup, team.players, new Set());
   const lu = team.lineup;
   // make sure second units exist so they can be edited
   lu.ppUnit2 ??= autoLineup(team.players, new Set(Object.keys(season.injuries))).ppUnit2;

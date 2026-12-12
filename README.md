@@ -2,7 +2,17 @@
 
 A hockey management sim in the spirit of Football Manager / Hockey Legacy Manager, built as a web app.
 
-**Current stage:** v0.5, a full NHL-style season in a fictional 32-team league (2 conferences, 4 divisions, 82-game schedule, division + wild-card playoffs, best-of-7 series), with injuries, call-ups and goalie rotation, in a web interface. Deep stat tracking (faceoffs, hits, blocks, takeaways/giveaways, Corsi, expected goals, GSAx, TOI by strength) feeds a Stats tab and player profile pages with game logs. Saves live in IndexedDB. A Lines tab lets you set lines, pairs, goalies and PP1/PP2/PK1/PK2 units, plus ice-time and goalie-usage plans.
+**Current stage:** v0.6, a multi-season hockey GM game in a fictional 32-team league:
+
+- **Seasons:** NHL-format 82-game schedule, division + wild-card playoffs, injuries, goalie rotation
+- **Careers:** awards, retirements, player development by age and hidden potential, league history
+- **Front office:** contracts on the real 2026–27/2027–28 cap ($104M / $113.5M), re-signing, free agency, trades with AI GMs, minors and call-ups, buyouts
+- **Draft:** NHL-style lottery, 7 rounds, scouting-dependent potential estimates
+- **Staff:** head coach, development coach, goalie coach, scout
+- **Record book:** all-time top-10 single-game performances (box scores kept forever), single-season, career and team records
+- **Stats:** deep per-game tracking (Corsi, xG, GSAx, TOI splits, faceoffs, hits...) with a Stats tab and player career pages
+
+Saves live in IndexedDB; box scores older than five seasons are compressed away (record games are kept), so storage levels off around 35 MB.
 
 ## Quick start
 
@@ -10,6 +20,7 @@ A hockey management sim in the spirit of Football Manager / Hockey Legacy Manage
 npm install
 npm run sim:game -- 12345     # one game with box score (the number is the seed)
 npm run sim:season -- 10      # 10 full seasons + calibration report vs NHL averages
+npm run sim:career -- 8       # 8 seasons with every off-season step: league stability report
 npm run typecheck
 npm run dev                   # web app at http://localhost:5173
 npm run build                 # builds the whole app into one file: dist/index.html
@@ -21,13 +32,19 @@ npm run build                 # builds the whole app into one file: dist/index.h
 src/engine/        pure TypeScript, no Node/browser deps (runs in the web app as-is)
   types.ts         players, ratings, lineups, box scores, events
   ratings.ts       composite offence/defence/overall formulas
-  tuning.ts        EVERY calibration constant lives here
+  tuning.ts        every game-engine calibration constant
+  players.ts       contracts and cap, player value, development/aging, retirement, scouting
+  offseason.ts     archive, retirements, draft, re-signing, free agency, training camp, new season
+  trades.ts        AI trade valuation and execution
+  awards.ts / records.ts / staff.ts
   gameSim.ts       the game simulation
   generate.ts      random fictional league + auto lineups
   rng.ts           seedable RNG (any game is replayable from its seed)
   season.ts        schedule, playoffs, injuries, standings, stat totals, game logs
 src/web/           React web interface (Home, Standings, Schedule, Playoffs, Roster, Stats, Leaders, player pages)
   lines.tsx        line editor (click-to-swap and mouse drag)
+  office.tsx       contracts, free agents, trades, draft, staff
+  history.tsx      league history, season pages, record book
   store.ts         IndexedDB save/load (one record per game, only new games written)
 src/cli/           command-line tools for testing and calibration
 ```
@@ -65,10 +82,15 @@ Ratings run 1–99, with 50 = an average NHL regular.
 | Takeaways / giveaways | 6.5 / 7.7 | 5–7 / 7–9 |
 | Expected goals vs goals | 3.16 vs 3.12 | about equal |
 
-## Known gaps / next steps (toward HLM-style depth)
+## League economy (checked with sim:career over 6–12 seasons)
 
+- League-average rating is re-centred each summer so "50 = average NHL regular" holds forever
+- Average age stays near 27; payrolls stay between floor and ceiling (avg ~85% of the cap)
+- Salaries are priced by a player's rank in the league: top stars ~16% of the cap, median ~$2.5M
+
+## Known gaps / next steps
+
+- Importing real NHL history (record book) and real players
+- AI-to-AI trades; AI GMs proposing trades to you
 - Tactics (forecheck, aggression) and line matching
-- Contracts, salary cap, trades with AI GMs, free agency
-- Multi-season careers: aging, development/potential, draft and prospects, retirements, awards, history
-- Coaching staff and scouting
-- Engine depth: faceoffs, zone starts, shot types/locations, line matching
+- Contract negotiation with counter-offers; RFA/UFA distinction, arbitration
