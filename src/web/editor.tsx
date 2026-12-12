@@ -55,21 +55,32 @@ export function Editor({ ctx, intro }: { ctx: Ctx; intro?: string }) {
 function PlayerEditor({ ctx }: { ctx: Ctx }) {
   const { season, teams, players } = ctx;
   const [q, setQ] = useState("");
-  const [team, setTeam] = useState("all");
+  const [lg, setLg] = useState("all");
+  const [tm, setTm] = useState("all");
+  const lgTeams = lg === "nhl" ? season.teams.map((t) => ({ id: t.id, name: t.name })) : season.leagues?.[lg]?.teams.map((t) => ({ id: t.id, name: t.name })) ?? [];
   const [sel, setSel] = useState<string | null>(null);
   const [d, setD] = useState<Draft | null>(null);
   const [msg, setMsg] = useState("");
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const dy = draftYearOf(season);
-    const inGroup = (p: Player & { teamId: string }) => team === "all" || p.teamId === team
-      || (team.startsWith("elig") && p.teamId === "club" && draftEligible(p, dy + Number(team.slice(4))) && (team === "elig0" || !draftEligible(p, dy + Number(team.slice(4)) - 1)))
-      || (team.startsWith("lg-") && p.teamId === "club" && p.club?.league === team.slice(3));
-    const byPot = team.startsWith("elig");
+    const nhl = new Set(season.teams.map((t) => t.id));
+    const inGroup = (p: Player & { teamId: string }) => {
+      if (lg === "all") return true;
+      // an NHL team: everyone in the organization (roster, minor-leaguers, unsigned draft picks)
+      if (lg === "nhl") return tm === "all" ? nhl.has(p.teamId) : p.teamId === tm;
+      if (lg === "fa" || lg === "ret" || lg === "draft") return p.teamId === lg;
+      if (lg.startsWith("elig")) {
+        const k = Number(lg.slice(4));
+        return !!p.club && !season.teams.some((t) => t.id === p.teamId) && draftEligible(p, dy + k) && (k === 0 || !draftEligible(p, dy + k - 1));
+      }
+      return p.club?.league === lg && (tm === "all" || p.club.team === tm);
+    };
+    const byPot = lg.startsWith("elig");
     return [...players.values()]
       .filter((p) => inGroup(p) && (!needle || p.name.toLowerCase().includes(needle)))
       .sort((a, b) => byPot ? (b.potential ?? 0) - (a.potential ?? 0) : overall(b) - overall(a)).slice(0, byPot ? 150 : 60);
-  }, [players, q, team, ctx.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [players, q, lg, tm, ctx.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (id: string) => { setSel(id); setD(toDraft(ctx, id)); setMsg(""); };
   const found = sel ? locate(season, sel) : null;
@@ -109,15 +120,19 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
     <div className="editor">
       <div className="card elist">
         <input type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
-        <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Filter by team">
+        <select value={lg} onChange={(e) => { setLg(e.target.value); setTm("all"); }} aria-label="League">
           <option value="all">Everyone</option>
-          {season.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          <option value="fa">Free agents</option><option value="draft">Draft class</option><option value="ret">Retired</option>
-          {season.leagues && <>
-            {[0, 1, 2].map((k) => <option key={k} value={`elig${k}`}>{draftYearOf(season) + k} draft prospects (by potential)</option>)}
-            {Object.values(season.leagues).map((l) => <option key={l.id} value={`lg-${l.id}`}>{l.short}: players without NHL rights</option>)}
-          </>}
+          <option value="nhl">NHL</option>
+          {season.leagues && Object.values(season.leagues).map((l) => <option key={l.id} value={l.id}>{l.name} ({l.short})</option>)}
+          <option value="fa">NHL free agents</option>
+          {season.draft && <option value="draft">Draft class (this draft)</option>}
+          {season.leagues && [0, 1, 2].map((k) => <option key={k} value={`elig${k}`}>{draftYearOf(season) + k} draft prospects, by potential</option>)}
+          <option value="ret">Retired</option>
         </select>
+        {lgTeams.length > 0 && <select value={tm} onChange={(e) => setTm(e.target.value)} aria-label="Team">
+          <option value="all">All teams</option>
+          {[...lgTeams].sort((a, b) => a.name.localeCompare(b.name)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>}
         <ul>{list.map((x) => (
           <li key={x.id}><button className={sel === x.id ? "on" : ""} onClick={() => pick(x.id)}>
             <span>{x.name}</span><span className="note">{x.position} · {x.age} · {teams.get(x.teamId)?.abbrev ?? (x.teamId === "club" ? season.leagues?.[x.club?.league ?? ""]?.short : ({ fa: "FA", draft: "Draft", ret: "Ret" } as Record<string, string>)[x.teamId])}</span><Rating v={overall(x)} />
