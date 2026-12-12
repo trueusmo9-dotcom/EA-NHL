@@ -34,6 +34,7 @@ export interface RealLeaguesData {
   players: {
     id: string; name?: string; pos?: Position; age?: number; birth?: string; league: string; team: string;
     ratings?: Record<string, number>; potential?: number; link?: string; keepNhl?: boolean; nat?: string;
+    rights?: { teamId: string; year: number; round: number; pick: number };
     stat?: { gp: number; g?: number; a?: number; pts?: number; pim?: number; pm?: number; sog?: number; sa?: number; ga?: number; mins?: number };
   }[];
 }
@@ -161,7 +162,8 @@ function addLeagues(s: Season, data: RealLeaguesData) {
       if (!p) continue;
       if (!r.keepNhl && r.ratings) {
         // no NHL sample: rate him from this league instead (keep the better ceiling)
-        const pot = Math.max(p.potential ?? 0, r.potential ?? 0);
+        // no NHL sample: blend the draft-slot ceiling with how he's played since
+        const pot = Math.round(((p.potential ?? r.potential ?? 0) + (r.potential ?? p.potential ?? 0)) / 2);
         if (p.goalie) p.goalie = r.ratings as unknown as GoalieRatings; else p.skater = { ...p.skater!, ...(r.ratings as unknown as SkaterRatings) };
         p.potential = pot;
         resetRatingPot(p);
@@ -179,6 +181,13 @@ function addLeagues(s: Season, data: RealLeaguesData) {
     if (r.birth) p.birth = r.birth;
     p.club = { league: lid, team: r.team };
     resetRatingPot(p);
+    const owner = r.rights && s.teams.find((t) => t.id === r.rights!.teamId);
+    if (owner) {
+      // drafted, unsigned: his NHL team holds his rights while he plays for his club
+      p.draft = { year: r.rights!.year, round: r.rights!.round, pick: r.rights!.pick, teamId: owner.id };
+      (owner.reserves ??= []).push(p);
+      continue;
+    }
     s.pool.push(p);
   }
   startLeagueSeason(s);

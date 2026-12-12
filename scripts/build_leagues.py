@@ -7,7 +7,8 @@ Every league has a strength (the NHL-scale overall of its average regular, and t
 players are ranked within their league by production (points, goals and shots per game,
 plus/minus, ice time where known; goalies by save % and workload, shrunk for small samples)
 and mapped onto that league's distribution. Potential comes from age and production for
-one's age. Players who already exist in the NHL import (contracted minor-leaguers and
+one's age. Players who already exist in the NHL import math
+import (contracted minor-leaguers and
 drafted prospects) are linked to their club instead of duplicated.
 
 Inputs (RAW): minor/<league>.json (scripts/fetch_hockeytech.py), ncaa/*.html
@@ -29,18 +30,19 @@ ND = NormalDist()
 
 # league id -> (name, short, level, skater mean OVR, spread, country)
 LEAGUES = {
-    "ahl":   ("American Hockey League", "AHL", "sim", 42, 6.5, "North America"),
-    "ohl":   ("Ontario Hockey League", "OHL", "sim", 31, 8, "Canada"),
-    "whl":   ("Western Hockey League", "WHL", "sim", 31, 8, "Canada"),
-    "qmjhl": ("Quebec Maritimes Junior Hockey League", "QMJHL", "sim", 30, 8, "Canada"),
-    "ncaa":  ("NCAA Division I", "NCAA", "sim", 35, 7.5, "USA"),
-    "ushl":  ("United States Hockey League", "USHL", "lite", 28, 5.5, "USA"),
-    "khl":   ("Kontinental Hockey League", "KHL", "lite", 45, 7, "Russia"),
-    "shl":   ("Swedish Hockey League", "SHL", "lite", 41, 6, "Sweden"),
-    "liiga": ("Liiga", "Liiga", "lite", 40, 6, "Finland"),
-    "nl":    ("National League", "NL", "lite", 41, 6, "Switzerland"),
-    "del":   ("Deutsche Eishockey Liga", "DEL", "lite", 38, 6, "Germany"),
-    "czech": ("Czech Extraliga", "ELH", "lite", 39, 6, "Czechia"),
+    # mean = 50 + 12*ln(NHL-equivalency factor), roughly; sd shrinks in weaker leagues
+    "ahl":   ("American Hockey League", "AHL", "sim", 40, 6, "North America"),
+    "ohl":   ("Ontario Hockey League", "OHL", "sim", 26, 6.5, "Canada"),
+    "whl":   ("Western Hockey League", "WHL", "sim", 26, 6.5, "Canada"),
+    "qmjhl": ("Quebec Maritimes Junior Hockey League", "QMJHL", "sim", 24, 6.5, "Canada"),
+    "ncaa":  ("NCAA Division I", "NCAA", "sim", 30, 6.5, "USA"),
+    "ushl":  ("United States Hockey League", "USHL", "lite", 21, 5.5, "USA"),
+    "khl":   ("Kontinental Hockey League", "KHL", "lite", 46, 6.5, "Russia"),
+    "shl":   ("Swedish Hockey League", "SHL", "lite", 43, 6, "Sweden"),
+    "liiga": ("Liiga", "Liiga", "lite", 41, 6, "Finland"),
+    "nl":    ("National League", "NL", "lite", 42, 6, "Switzerland"),
+    "del":   ("Deutsche Eishockey Liga", "DEL", "lite", 37, 6, "Germany"),
+    "czech": ("Czech Extraliga", "ELH", "lite", 38, 6, "Czechia"),
 }
 HT_CODE = {"ahl": "ahl", "ohl": "ohl", "whl": "whl", "qmjhl": "lhjmq", "ushl": "ushl"}
 
@@ -377,18 +379,29 @@ for lid, (lname, short, level, mean, spread, _) in LEAGUES.items():
             pct = (k + 0.5) / n
             z = max(-2.2, min(2.8, ND.inv_cdf(1 - pct)))
             p["ovr"] = int(round(mean + mshift + spread * z))
-    # potential: room by age, more for players producing well for their age in this league
-    by_age = defaultdict(list)
-    for p in lp:
-        by_age[min(23, p["age"])].append(p)
-    for age, ps in by_age.items():
-        ps.sort(key=lambda p: -p["q"])
-        for k, p in enumerate(ps):
-            pct_age = 1 - (k + 0.5) / len(ps)
-            base = {15: 26, 16: 24, 17: 22, 18: 18, 19: 14, 20: 10, 21: 7, 22: 5, 23: 3}.get(min(23, age), 0)
-            if age >= 24: base = 2 if age <= 25 else 0
-            room = base * (0.45 + 1.0 * pct_age) * (0.85 + 0.3 * h01(p["id"] + "pot"))
-            p["pot"] = min(95, int(round(p["ovr"] + room)))
+
+# ---------------------------------------------------------- potential
+# Young players are ranked against everyone their age in every league (their OVR is already on
+# the NHL scale, so a 17-year-old in the KHL outranks one in the USHL), and potential follows a
+# draft-like curve: the best of an age group projects ~80, the 32nd ~58 (first-round level),
+# the 100th ~50 (an average NHL regular), and most never become NHL players.
+MIN_GROW = {15: 10, 16: 9, 17: 8, 18: 6, 19: 5, 20: 4, 21: 3, 22: 2, 23: 1}
+by_age = defaultdict(list)
+for p in players:
+    by_age[p["age"]].append(p)
+for age, ps in by_age.items():
+    ps.sort(key=lambda p: -(p["ovr"] + 0.5 * p["q"]))
+    for k, p in enumerate(ps):
+        floor = p["ovr"] + MIN_GROW.get(age, 0)
+        if age <= 20:
+            top = 82 - 2.5 * max(0, age - 18) - 4 * max(0, 17 - age)
+            curve = top - 7 * math.log(k + 1) + 5 * (h01(p["id"] + "pot") - 0.5) * 2 * 0.6
+            p["pot"] = min(95, int(round(max(floor, curve))))
+        elif age <= 23:
+            room = (4 - (age - 21)) * 2 * (0.6 + 0.8 * h01(p["id"] + "pot"))
+            p["pot"] = min(95, int(round(max(floor, p["ovr"] + room))))
+        else:
+            p["pot"] = p["ovr"] + (1 if age <= 25 else 0)
 
 # ---------------------------------------------------------- individual ratings
 for p in players:
@@ -428,6 +441,28 @@ for p in players:
     if n and n["id"] not in linked:
         linked[n["id"]] = p
         p["link"] = n["id"]
+
+# Draft rights the NHL import doesn't know about (its prospect lists are incomplete): match
+# unlinked players to the last six drafts by name and birth year.
+ABBR = {"ARI": "uta", "UTA": "uta"}
+picks = {}
+for f in sorted(glob.glob(os.path.join(RAW, "draft", "*.json"))):
+    d = json.load(open(f))
+    for k in d.get("picks", []):
+        if "firstName" not in k: continue
+        nm = norm(k["firstName"]["default"] + " " + k["lastName"]["default"])
+        picks.setdefault(nm, []).append({"team": ABBR.get(k["teamAbbrev"], k["teamAbbrev"].lower()), "year": d["draftYear"],
+                                         "round": k["round"], "pick": k["overallPick"], "g": k.get("positionCode") == "G"})
+rights_n = 0
+for p in players:
+    if p.get("link"):
+        continue
+    for k in picks.get(norm(fixname(p["name"])), []):
+        by = int(p["birth"][:4]) if p.get("birth") else k["year"] - 18
+        if k["g"] == p["goalie"] and k["year"] - 20 <= by <= k["year"] - 17:
+            p["rights"] = k; rights_n += 1
+            break
+print("draft rights matched:", rights_n)
 
 # AHL affiliates: the NHL team most of a club's NHL-contracted players belong to
 votes = defaultdict(Counter)
@@ -501,6 +536,12 @@ for p in players:
            "ratings": p["ratings"], "potential": max(p["pot"], 0), "stat": p["stat"]}
     if p.get("birth"): rec["birth"] = p["birth"][:10]
     if p.get("nat"): rec["nat"] = p["nat"]
+    if p.get("rights"):
+        k = p["rights"]
+        rec["rights"] = {"teamId": k["team"], "year": k["year"], "round": k["round"], "pick": k["pick"]}
+        # scouts' view blends where he was taken with how he's played since
+        pick_pot = 44 + 38 * math.exp(-(k["pick"] - 1) / 30)
+        rec["potential"] = int(round(max(p["ovr"] + MIN_GROW.get(p["age"], 0), 0.5 * pick_pot + 0.5 * p["pot"])))
     if p.get("link"):
         rec["link"] = p["link"]
         # keep NHL-derived ratings for players with an NHL sample; otherwise use this league's

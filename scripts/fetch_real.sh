@@ -60,6 +60,7 @@ curl -sfL -A "Mozilla/5.0" --max-time 60 -o euro/del_home.html https://www.penny
 for t in $(grep -o 'href="/teams/[^/"]*/statistiken"' euro/del_home.html | sed 's|href="/teams/||;s|/statistiken"||' | sort -u); do
   curl -sfL -A "Mozilla/5.0" --max-time 60 -o "euro/del_$t.html" "https://www.penny-del.org/teams/$t/statistiken"; sleep 0.5
 done
+mkdir -p draft; for y in 2021 2022 2023 2024 2025 2026; do get "draft/$y.json" "https://api-web.nhle.com/v1/draft/picks/$y/all"; done
 cp "$(dirname "$0")/../data/manual/khl_top.csv" euro/ 2>/dev/null || true
 # KHL: euro/khl_top.csv holds QuantHockey's top-50 table (CC BY-NC), copied by hand (the site blocks automated downloads)
 echo "Downloaded to $RAW"

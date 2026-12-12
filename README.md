@@ -60,8 +60,11 @@ schedules game by game on the same days as the NHL (same engine, each league's r
 shifted to the engine's center, so stats look like that league's). The USHL, KHL, SHL,
 Liiga, National League, DEL and Czech Extraliga are season-level: stat lines come from
 ratings at the end of each season. Players are rated on the NHL scale by league strength
-(an average regular: KHL ~45, AHL ~42, SHL ~41, Liiga ~40, NCAA ~35, CHL ~31, USHL ~28)
-and production for their league; potential from age and production for their age.
+(an average regular, spaced by NHL-equivalency: KHL ~46, SHL ~43, AHL ~40, NCAA ~30, OHL/WHL ~26,
+QMJHL ~24, USHL ~21) and production for their league. Potential for players 20 and under comes from
+ranking them against everyone their age in every league, on a draft-like curve (the best in an age
+group ~80, 32nd ~60, 100th ~50); drafted players blend that with where they were picked. Unsigned
+draft rights from the last six NHL drafts are matched to players at their clubs.
 
 NHL teams' signed minor-leaguers play for the affiliate (CHL players under 20 go back to
 junior); drafted players keep playing for their junior, college or European club until

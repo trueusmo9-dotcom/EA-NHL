@@ -164,10 +164,16 @@ export function Prospects({ ctx }: { ctx: Ctx }) {
   const rows = useMemo(() => (season.pool ?? []).filter((p) => p.club && draftEligible(p, draftYear) && (lgf === "all" || p.club.league === lgf)),
     [season, ctx.version, lgf, draftYear]); // eslint-disable-line react-hooks/exhaustive-deps
   const pot = (p: Player) => scoutedPotential(p, uid, scout);
+  // your scouts' board: rank across every league, so the number stays the same when you filter
+  const rank = useMemo(() => {
+    const score = (p: Player) => pot(p) * 0.8 + overall(p) * 0.2;
+    const all = (season.pool ?? []).filter((p) => p.club && draftEligible(p, draftYear)).sort((a, b) => score(b) - score(a));
+    return new Map(all.map((p, k) => [p.id, k + 1]));
+  }, [season, ctx.version, draftYear, scout]); // eslint-disable-line react-hooks/exhaustive-deps
   const lgOf = (p: Player) => season.leagues?.[p.club!.league];
   const st = (p: Player) => { const l = lgOf(p); return p.goalie ? l?.goalies[p.id] : l?.skaters[p.id]; };
   const cols: Col<Player>[] = [
-    { key: "rank", label: "#", get: (p) => pot(p) * 0.8 + overall(p) * 0.2 },
+    { key: "rank", label: "#", asc: true, get: (p) => rank.get(p.id) ?? 9999 },
     { key: "name", label: "Prospect", l: true, get: (p) => p.name, show: (p) => <PLink id={p.id} name={p.name} /> },
     { key: "pos", label: "Pos", l: true, get: (p) => p.position },
     { key: "born", label: "Born", l: true, get: (p) => p.birth ?? "", show: (p) => <span className="note">{p.birth ?? `age ${p.age}`}</span> },
