@@ -20,7 +20,7 @@ const SLIDERS: Slider[] = [
     help: "0 keeps every year close to the average. At 100 a year can jump 20%+ or, rarely, drop.",
   },
   { key: "injuryRate", label: "Injury frequency", min: 0, max: 2.5, step: 0.1, fmt: (v) => (v === 0 ? "Off" : `${v.toFixed(1)}×`), help: "1.0 is NHL-like." },
-  { key: "aiTradeRate", label: "AI-to-AI trades", min: 0, max: 3, step: 0.1, fmt: (v) => (v === 0 ? "Off" : `${v.toFixed(1)}×`), help: "1.0 is about two deals a week, busier before the deadline." },
+  { key: "aiTradeRate", label: "AI-to-AI trades", min: 0, max: 3, step: 0.1, fmt: (v) => (v === 0 ? "Off" : `${v.toFixed(1)}×`), help: "1.0 is about one deal a week in season (none after the deadline) and two a week in the summer." },
   { key: "aiOfferRate", label: "Offers sent to you", min: 0, max: 3, step: 0.1, fmt: (v) => (v === 0 ? "Off" : `${v.toFixed(1)}×`), help: "1.0 is a couple of calls a week in season." },
 ];
 

@@ -257,3 +257,22 @@ tr.me td { background: color-mix(in srgb, var(--line) 60%, transparent) }
 .offercols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px }
 .offercols ul { margin: 4px 0 0; padding-left: 18px }
 @media (max-width: 640px) { .offercols { grid-template-columns: 1fr } }
+
+/* contract terms editor */
+.terms { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; width: 100%; padding: 6px 0 }
+.terms label { display: flex; gap: 6px; align-items: center }
+.terms select, .terms input { font: inherit; min-height: 36px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 6px; width: auto }
+.terms .bonuses { display: flex; flex-direction: column; gap: 6px; width: 100% }
+.terms .brow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+
+/* glossary */
+.gloss dl { margin: 0 }
+.gloss dl > div { padding: 10px 0; border-top: 1px solid var(--line) }
+.gloss dl > div:first-child { border-top: 0 }
+.gloss dt { font-weight: 700; margin-bottom: 4px }
+.gloss dd { margin: 0; line-height: 1.55; max-width: 78ch }
+.formula { margin-top: 8px; padding: 8px 12px; background: color-mix(in srgb, var(--line) 45%, transparent); border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; display: inline-block }
+.frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 3px }
+.frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 4px }
+.frac > span:last-child { padding: 0 4px }
+.terms .bonuses > button { align-self: flex-start }

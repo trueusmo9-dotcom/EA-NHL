@@ -7,6 +7,7 @@
 //   rebuilding — wants youth and picks, discounts veterans
 // That difference in needs is what makes AI teams trade with each other.
 
+import { consentsToTrade } from "./clauses.js";
 import { overall } from "./ratings.js";
 import { askingSalary, playerValue, scoutedPotential } from "./players.js";
 import { addNews, dailyHooks, payroll, standings, type Season, type TradeOffer } from "./season.js";
@@ -92,6 +93,15 @@ export function tradeConstraints(s: Season, aId: string, bId: string, aGives: As
   const goalies = (t: Team, out: Player[], inn: Player[]) => t.players.filter((p) => p.goalie && !out.includes(p)).length + inn.filter((p) => p.goalie).length;
   for (const [t, out, inn] of [[A, outA, outB], [B, outB, outA]] as const) {
     if (goalies(t, out, inn) < 2 && !(t.reserves ?? []).some((p) => p.goalie && !out.includes(p))) return t.id === youId ? "You'd be left with fewer than two goalies." : `${t.abbrev} won't trade away a goalie without getting one back.`;
+  }
+  // movement clauses: the player has to agree to go
+  const contender = (id: string) => teamMode(s, id) === "contender";
+  for (const [from, to, out] of [[A, B, outA], [B, A, outB]] as const) {
+    for (const p of out) {
+      const c = p.contract?.clause;
+      if (c && !consentsToTrade(s, p, from.id, to.id, contender))
+        return `${p.name} won't waive his ${c.kind === "MNTC" ? `modified no-trade clause (${to.abbrev} is on his list)` : c.kind === "NMC" ? "no-movement clause" : "no-trade clause"} to go to ${to.name}.`;
+    }
   }
   return null;
 }
@@ -253,9 +263,10 @@ export function declineOffer(s: Season, id: string) {
 function dailyTrading(s: Season, rng: Rng) {
   s.offers = (s.offers ?? []).filter((o) => o.expires < 0 || o.expires >= s.currentDay);
   if (s.phase !== "regular" || s.currentDay > s.tradeDeadlineDay || s.currentDay < 10) return;
+  // about one AI-to-AI trade a week in season (the slider scales it)
   const rate = s.settings?.aiTradeRate ?? 1;
-  const deadlineRush = s.tradeDeadlineDay - s.currentDay <= 14 ? 1.2 : 0;
-  if (rng.chance(Math.min(0.95, (0.28 + deadlineRush) * rate))) aiTradeAttempt(s, rng) || aiTradeAttempt(s, rng);
+  const deadlineRush = s.tradeDeadlineDay - s.currentDay <= 14 ? 1 : 0;
+  if (rng.chance(Math.min(0.95, rate / 6))) for (let i = 0; i < 10 && !aiTradeAttempt(s, rng); i++);
   const offerRate = (s.settings?.aiOfferRate ?? 1) * (0.35 + (deadlineRush ? 0.25 : 0));
   if ((s.offers ?? []).length < 3 && rng.chance(Math.min(0.9, offerRate))) {
     const o = makeOfferToUser(s, rng);
@@ -264,12 +275,16 @@ function dailyTrading(s: Season, rng: Rng) {
 }
 dailyHooks.push(dailyTrading);
 
-/** Off-season trading window (around the draft and free agency): a few deals, maybe an offer for you. */
-export function offseasonTrading(s: Season, salt: number) {
+/**
+ * Off-season trading (about two AI-to-AI deals a week): call after each off-season step with
+ * the number of weeks it covers (draft ~2, re-signing ~1, free agency to camp ~10).
+ */
+export function offseasonTrading(s: Season, salt: number, weeks = 2) {
   const rng = new Rng((s.seed * 97 + s.year * 13 + salt) >>> 0);
   s.offers = [];
   const rate = s.settings?.aiTradeRate ?? 1;
-  for (let i = 0; i < Math.round(4 * rate); i++) aiTradeAttempt(s, rng);
+  const target = Math.round(2 * weeks * rate * (0.8 + rng.next() * 0.4));
+  for (let done = 0, tries = 0; done < target && tries < target * 10; tries++) if (aiTradeAttempt(s, rng)) done++;
   if (rng.chance(Math.min(0.95, 0.6 * (s.settings?.aiOfferRate ?? 1)))) {
     const o = makeOfferToUser(s, rng);
     if (o) { (s.offers ??= []).push(o); addNews(s, `Trade offer from ${teamOf(s, o.teamId).name}: ${o.note}`, "trade", s.userTeamId); }

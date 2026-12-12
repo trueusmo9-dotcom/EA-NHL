@@ -14,3 +14,4 @@ export * from "./trades.js";
 export * from "./league.js";
 export * from "./rules.js";
 export * from "./market.js";
+export * from "./clauses.js";

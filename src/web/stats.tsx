@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  dayDate, gameLog, isUFA, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
+  bonusText, clauseText, dayDate, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
   type GoalieSeason, type SkaterSeason, type TeamTotals,
 } from "../engine/index.js";
 import { seasonLabel } from "./App";
@@ -303,6 +303,9 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
         <h3>Contract &amp; market</h3>
         <KeyFigures items={[
           ["Contract", p.contract ? `$${p.contract.salary.toFixed(2)}M × ${p.contract.years} yr${p.contract.elc ? " (ELC)" : ""}` : "None"],
+          ["Clause", p.contract?.clause ? clauseText(p.contract.clause) : "None"],
+          ["Bonuses", p.contract?.bonuses?.length ? `up to $${maxBonuses(p.contract).toFixed(2)}M` : "None"],
+          ...((p.careerBonuses ?? 0) > 0 ? [["Career bonuses earned", `$${p.careerBonuses!.toFixed(2)}M`] as [string, ReactNode]] : []),
           ["Status", season.rfa?.[id] ? `RFA${season.rfa[id]!.qualified ? `, qualified $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : p.contract && p.contract.years > 1 ? "Signed" : isUFA(season, p) ? "UFA when it expires" : "RFA when it expires"],
           ["Waivers", waiverExempt(season, p, ctx.stats.skaters.get(id)?.gp ?? ctx.stats.goalies.get(id)?.gp ?? 0) ? "Exempt" : "Required"],
           ["Market rank", p.market?.rank ? `#${p.market.rank}` : "–"],
@@ -313,6 +316,8 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
           ] : []),
           ...(season.ltir?.[id] ? [["LTIR relief", `$${season.ltir[id]!.relief.toFixed(2)}M`] as [string, ReactNode]] : []),
         ]} />
+        {p.contract?.bonuses?.length ? <p className="note">Bonus terms: {p.contract.bonuses.map(bonusText).join(" · ")}{p.contract.earned ? ` · earned $${p.contract.earned.toFixed(2)}M last season` : ""}</p> : null}
+        {p.contract?.clause?.kind === "MNTC" && <p className="note">Teams on his no-trade list: {(p.contract.clause.list ?? []).map((id) => teams.get(id)?.abbrev).filter(Boolean).join(", ")}</p>}
         <p className="note" style={{ marginBottom: 0 }}>Rating, performance and fame are standard scores (0 = league average). They set his market rank and his asking price.</p>
       </div>
 

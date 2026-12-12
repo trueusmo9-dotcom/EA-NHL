@@ -27,11 +27,12 @@ for (let i = 0; i < seasons; i++) {
   const aw = (s.awards ?? []).map((a) => `${a.award.replace(" Trophy", "")}: ${a.name} (${a.value})`).join(" | ");
   console.log(`\n${s.year} champion: ${champ.name}\n  ${aw}`);
   startOffseason(s);
-  offseasonTrading(s, 1);
+  offseasonTrading(s, 1, 2);
   simDraft(s, true);
   finishDraft(s);
-  offseasonTrading(s, 2);
+  offseasonTrading(s, 2, 1);
   finishResigning(s, true);
+  offseasonTrading(s, 3, 10);
   finishFreeAgency(s, true);
   const camp = s.camp ?? [];
   console.log(`  drift removed: skaters ${s.drift?.skater}, goalies ${s.drift?.goalie}`);

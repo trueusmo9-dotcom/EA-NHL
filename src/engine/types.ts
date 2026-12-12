@@ -43,6 +43,10 @@ export interface Player {
   signedYear?: number;
   /** How well known he is around the league, 0–100. */
   fame?: number;
+  /** Days on injured reserve last season (100+ makes him eligible for bonuses). */
+  lastIrDays?: number;
+  /** Performance bonuses earned over his career ($M). */
+  careerBonuses?: number;
   /** Market standing, refreshed each off-season (drives salary asks and rankings). */
   market?: { score: number; rank: number; perf: number; perfZ: number; ratingZ: number; fameZ: number; off: number; def: number };
   skater?: SkaterRatings;
@@ -53,6 +57,12 @@ export interface Contract {
   salary: number;  // millions per season (cap hit)
   years: number;   // seasons remaining, including the current one
   elc?: boolean;   // entry-level contract
+  /** No-movement / no-trade / modified no-trade clause. */
+  clause?: import("./clauses.js").Clause;
+  /** Performance bonuses (ELC, 35+, or after a long injury). Not part of the cap hit. */
+  bonuses?: import("./clauses.js").Bonus[];
+  /** Bonuses earned last season. */
+  earned?: number;
 }
 
 export type StaffRole = "coach" | "dev" | "goalie" | "scout";

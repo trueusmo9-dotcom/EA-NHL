@@ -12,6 +12,7 @@ import { updateGameRecords, type GameRecord } from "./records.js";
 import { computeAwards } from "./awards.js";
 import { overall } from "./ratings.js";
 import { elcYears } from "./rules.js";
+import { aiClause, makeElc } from "./clauses.js";
 import { computeMarket, initialFame } from "./market.js";
 import type { DraftPick, GameEvent, GameResult, Player, Position, Staff, Team, TeamBox } from "./types.js";
 
@@ -122,6 +123,10 @@ export interface Season {
   offerSheets?: OfferSheet[];
   /** Trade offers AI GMs have sent you. */
   offers?: TradeOffer[];
+  /** Days each player has spent injured this season. */
+  irDays?: Record<string, number>;
+  /** Bonuses paid at the end of last season, by team. */
+  bonusReport?: { teamId: string; earned: number; overage: number; payouts: { playerId: string; name: string; teamId: string; earned: number; items: string[] }[] }[];
   /** Long-term injury relief in use, by player. */
   ltir: Record<string, { teamId: string; relief: number; full: boolean; healed?: boolean }>;
   /** The sliders. */
@@ -195,6 +200,12 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR, 
     caps,
     ltir: {},
   };
+  // veterans' existing deals: movement clauses for many of the established players
+  for (const t of teams) for (const p of t.players) {
+    if (!p.contract || p.contract.elc) continue;
+    const cl = aiClause(season, p, p.contract.years + 2, teams.map((x) => x.id).filter((id) => id !== t.id), 7);
+    if (cl) p.contract.clause = cl;
+  }
   computeMarket(season);
   return season;
 }
@@ -360,7 +371,7 @@ export function tryActivateLtir(s: Season) {
 /** AI cap compliance: send waiver-exempt players down first, then waive the least valuable salary. */
 function makeCapRoom(s: Season, t: Team, limit: number) {
   for (let guard = 0; guard < 6 && payroll(t) > limit; guard++) {
-    const cands = t.players.filter((p) => p.contract && !s.injuries[p.id] && !s.ltir[p.id] && p.contract.salary > capFor(s.year).min)
+    const cands = t.players.filter((p) => p.contract && p.contract.clause?.kind !== "NMC" && !s.injuries[p.id] && !s.ltir[p.id] && p.contract.salary > capFor(s.year).min)
       .sort((a, b) => overall(a) - overall(b));
     const p = cands[0];
     if (!p) return;
@@ -385,7 +396,7 @@ function ensureHealthyRoster(season: Season, team: Team, rng: Rng) {
         .sort((a, b) => overall(b) - overall(a))[0];
       if (!farm) break;
       team.reserves.splice(team.reserves.indexOf(farm), 1);
-      farm.contract ??= { salary: capFor(season.year).elc, years: elcYears(farm.age), elc: true }; // signing a draft pick to call him up
+      farm.contract ??= makeElc(season, farm, season.year); // signing a draft pick to call him up
       team.players.push(farm);
       if (team.id === season.userTeamId) addNews(season, `${team.abbrev} call up ${farm.name} (${farm.position}) from the minors`, "signing", team.id);
       have++;
@@ -465,6 +476,7 @@ export function simDay(season: Season): StoredGame[] {
 
   // heal injuries (one day passes)
   for (const [id, inj] of Object.entries(season.injuries)) {
+    (season.irDays ??= {})[id] = (season.irDays[id] ?? 0) + 1;
     if (--inj.daysLeft <= 0) delete season.injuries[id];
   }
   tryActivateLtir(season);
