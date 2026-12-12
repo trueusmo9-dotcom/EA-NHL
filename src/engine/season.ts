@@ -5,7 +5,12 @@
 import { Rng } from "./rng.js";
 import { simulateGame } from "./gameSim.js";
 import { autoLineup, generateLeague, makePlayer, repairLineup } from "./generate.js";
-import type { GameEvent, GameResult, Player, Team, TeamBox } from "./types.js";
+import { assignInitialContracts, askingSalary, capFor } from "./players.js";
+import { makeStaffPool } from "./staff.js";
+import { updateGameRecords, type GameRecord } from "./records.js";
+import { computeAwards } from "./awards.js";
+import { overall } from "./ratings.js";
+import type { DraftPick, GameEvent, GameResult, Player, Position, Staff, Team, TeamBox } from "./types.js";
 
 // ------------------------------------------------------------------- types
 
@@ -29,10 +34,44 @@ export interface Series {
   games: string[]; winner?: string;
 }
 
-export type Phase = "regular" | "playoffs" | "done";
+export type Phase = "regular" | "playoffs" | "done" | "draft" | "resign" | "freeagency" | "preseason";
+
+export interface Award { award: string; playerId?: string; teamId: string; name: string; value: string }
+
+/** A finished season, kept forever (box scores are not; see the store). */
+export interface SeasonArchive {
+  year: number;
+  champion: string; finalist: string;
+  standings: { teamId: string; name: string; abbrev: string; gp: number; w: number; l: number; otl: number; pts: number; gf: number; ga: number; result: string }[];
+  awards: Award[];
+  skaters: ArchivedSkater[];
+  goalies: ArchivedGoalie[];
+}
+export interface ArchivedSkater {
+  playerId: string; name: string; pos: Position; teamId: string; age: number;
+  gp: number; g: number; a: number; pts: number; pm: number; pim: number; sog: number; ppg: number; shg: number; gwg: number;
+  hits: number; blocks: number; toi: number;
+  po?: { gp: number; g: number; a: number; pts: number };
+}
+export interface ArchivedGoalie {
+  playerId: string; name: string; teamId: string; age: number;
+  gp: number; gs: number; w: number; l: number; otl: number; sa: number; sv: number; ga: number; so: number; toi: number;
+  po?: { gp: number; w: number; sa: number; sv: number; ga: number; so: number };
+}
+
+export interface DraftSlot { pick: number; round: number; teamId: string; originalTeamId: string; playerId?: string }
+export interface DraftState {
+  year: number;
+  order: DraftSlot[];
+  current: number;          // index into order of the next pick
+  prospects: Player[];      // undrafted players in this class
+  lottery: { teamId: string; from: number; to: number }[];
+}
+
+export interface NewsItem { year: number; day: number; text: string; teamId?: string; kind?: "trade" | "signing" | "record" | "award" | "injury" | "draft" | "retire" | "staff" }
 
 export interface Season {
-  version: 3;
+  version: 4;
   seed: number;
   year: number;
   teams: Team[];
@@ -48,7 +87,31 @@ export interface Season {
   playoffs: Series[][];
   champion?: string;
   callups: number;
+  /** Past seasons (persisted in their own store, loaded into memory). */
+  history: SeasonArchive[];
+  /** Top-10 single-game record lists, all-time. */
+  gameRecords: Record<string, GameRecord[]>;
+  freeAgents: Player[];
+  retired: Player[];
+  news: NewsItem[];
+  staffPool: Staff[];
+  awards?: Award[];
+  draft?: DraftState;
+  /** Training-camp rating changes, shown during the preseason. */
+  camp?: { playerId: string; name: string; teamId: string; delta: number; ovr: number }[];
+  /** League-average overall (active skaters, active goalies) at creation; development is re-centred on these each summer. */
+  ratingTargets: { skater: number; goalie: number };
+  /** Pricing factor so new contracts match the founding league's payroll levels. */
+  salaryScale: number;
+  /** Rating drift removed at the last training camp (diagnostics). */
+  drift?: { skater: number; goalie: number };
+  /** Last day trades are allowed in the regular season. */
+  tradeDeadlineDay: number;
+  nextId: number;
 }
+
+/** First season of a new league (the league's first year ends in `year`). */
+export const FIRST_YEAR = 2027;
 
 export const GAMES_PER_TEAM = 82;
 export const REGULAR_SEASON_DAYS = 186; // early October to mid April
@@ -56,16 +119,73 @@ export const ROUND_NAMES = ["First round", "Second round", "Conference final", "
 
 // ------------------------------------------------------------------- setup
 
-export function newSeason(seed: number, userTeamId?: string, year = 2027): Season {
+export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR): Season {
+  const rng = new Rng(seed + 7);
   const teams = generateLeague(seed);
-  const schedule = buildSchedule(teams, new Rng(seed + 1));
+  const salaryScale = assignInitialContracts(teams, year, rng);
+  for (const t of teams) {
+    // NHL limit is 23 active: the weakest extra forward starts in the minors
+    while (t.players.length > 23) {
+      const f = t.players.filter((p) => p.skater && p.position !== "D").sort((a, b) => overall(a) - overall(b))[0]!;
+      t.players.splice(t.players.indexOf(f), 1);
+      (t.reserves ??= []).push(f);
+    }
+    for (const p of t.reserves ?? []) p.contract ??= { salary: 0.85, years: rng.int(1, 2), elc: p.age <= 22 };
+    t.picks = [];
+    for (let y = year; y < year + 3; y++) for (let r = 1; r <= 7; r++) t.picks.push({ year: y, round: r, originalTeamId: t.id });
+  }
+  // a pool of unsigned veterans and depth players
+  const freeAgents: Player[] = [];
+  let n = 0;
+  const positions: Position[] = ["C", "LW", "RW", "D", "D", "G"];
+  for (let i = 0; i < 48; i++) {
+    const p = makePlayer(rng, positions[i % positions.length]!, 40 + rng.normal(0, 6), `fa${++n}`, rng.int(22, 35));
+    p.contract = { salary: askingSalary(p, year, salaryScale), years: 1 };
+    freeAgents.push(p);
+  }
+  const schedule = buildSchedule(teams, new Rng(seed + 1), `${year}-`);
   return {
-    version: 3, seed, year, teams,
+    version: 4, seed, year, teams,
     userTeamId: userTeamId ?? teams[0]!.id,
     schedule, dayCount: Math.max(...schedule.map((g) => g.day)) + 1,
     currentDay: 0, phase: "regular", results: {}, injuries: {}, goalieLastDay: {},
     playoffs: [], callups: 0,
+    history: [], gameRecords: {}, freeAgents, retired: [], news: [],
+    staffPool: makeStaffPool(rng, year), tradeDeadlineDay: 150, nextId: 1,
+    ratingTargets: leagueAverages(teams),
+    salaryScale,
   };
+}
+
+/** Mean overall of active skaters and active goalies. */
+export function leagueAverages(teams: Team[]) {
+  const sk = teams.flatMap((t) => t.players.filter((p) => p.skater)).map(overall);
+  const gl = teams.flatMap((t) => t.players.filter((p) => p.goalie)).map(overall);
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  return { skater: mean(sk), goalie: mean(gl) };
+}
+
+/** New unique player id. */
+export const newId = (s: Season, prefix = "p") => `${prefix}${s.year}-${s.nextId++}`;
+
+/** Cap figures for the current season. */
+export const cap = (s: Season) => capFor(s.year);
+
+/** Team payroll counted against the cap: active roster salaries plus dead money. */
+export function payroll(t: Team): number {
+  const live = t.players.reduce((sum, p) => sum + (p.contract?.salary ?? 0), 0);
+  const dead = (t.deadCap ?? []).reduce((sum, d) => sum + d.amount, 0);
+  return Math.round((live + dead) * 100) / 100;
+}
+
+export function addNews(s: Season, text: string, kind?: NewsItem["kind"], teamId?: string) {
+  s.news.push({ year: s.year, day: s.currentDay, text, kind, teamId });
+  if (s.news.length > 400) s.news.splice(0, s.news.length - 400);
+}
+
+/** Draft picks a team owns, for display: "2028 R1 (own)", "2028 R2 (HAL)". */
+export function pickLabel(p: DraftPick, ownerId: string, abbrev: (id: string) => string) {
+  return `${p.year} round ${p.round}${p.originalTeamId === ownerId ? "" : ` (${abbrev(p.originalTeamId)})`}`;
 }
 
 /**
@@ -75,7 +195,7 @@ export function newSeason(seed: number, userTeamId?: string, year = 2027): Seaso
  *  - own division: 4 games, except 2 rivals played 3 times  5 x 4 + 2 x 3 = 26
  * Games are spread over the season with no team playing 3 days in a row.
  */
-export function buildSchedule(teams: Team[], rng: Rng): ScheduledGame[] {
+export function buildSchedule(teams: Team[], rng: Rng, idPrefix = ""): ScheduledGame[] {
   const pairs: [string, string][] = [];
   const divIndex = new Map<string, number>();
   for (const div of new Set(teams.map((t) => t.division))) {
@@ -118,7 +238,7 @@ export function buildSchedule(teams: Team[], rng: Rng): ScheduledGame[] {
     }
     for (let d = 0; day < 0; d++) if (!busy[d]!.has(home) && !busy[d]!.has(away)) day = d;
     busy[day]!.add(home).add(away);
-    out.push({ id: `g${n + 1}`, day, home, away });
+    out.push({ id: `${idPrefix}g${n + 1}`, day, home, away });
   });
   return out.sort((a, b) => a.day - b.day || a.id.localeCompare(b.id));
 }
@@ -147,17 +267,32 @@ function injuredSet(season: Season): Set<string> {
   return new Set(Object.keys(season.injuries));
 }
 
-/** Calls up replacement-level players when injuries leave a team short. */
+/**
+ * When injuries leave a team short, call up its best healthy minor-leaguer at the
+ * position; if the farm is empty too, sign a replacement-level emergency player.
+ */
 function ensureHealthyRoster(season: Season, team: Team, rng: Rng) {
   const out = injuredSet(season);
   const healthy = team.players.filter((p) => !out.has(p.id));
   const need: [number, Player["position"][]][] = [[2, ["G"]], [6, ["D"]], [12, ["C", "LW", "RW"]]];
   for (const [n, positions] of need) {
     let have = healthy.filter((p) => positions.includes(p.position)).length;
+    team.reserves ??= [];
+    while (have < n) {
+      const farm = team.reserves.filter((p) => positions.includes(p.position) && !out.has(p.id))
+        .sort((a, b) => overall(b) - overall(a))[0];
+      if (!farm) break;
+      team.reserves.splice(team.reserves.indexOf(farm), 1);
+      farm.contract ??= { salary: 0.95, years: 3, elc: true }; // signing a draft pick to call him up
+      team.players.push(farm);
+      if (team.id === season.userTeamId) addNews(season, `${team.abbrev} call up ${farm.name} (${farm.position}) from the minors`, "signing", team.id);
+      have++;
+    }
     while (have < n) {
       const pos = positions.length === 1 ? positions[0]! : rng.pick(positions);
-      const p = makePlayer(rng, pos, 40, `${team.id}-cu${++season.callups}`);
+      const p = makePlayer(rng, pos, 40, `${team.id}-cu${season.year}-${++season.callups}`);
       p.callup = true;
+      p.contract = { salary: capFor(season.year).min, years: 1 };
       team.players.push(p);
       have++;
     }
@@ -190,6 +325,7 @@ function rollInjuries(season: Season, team: Team, box: TeamBox, rng: Rng) {
     const r = rng.next();
     const days = r < 0.55 ? rng.int(2, 8) : r < 0.85 ? rng.int(10, 25) : r < 0.97 ? rng.int(30, 60) : rng.int(70, 120);
     season.injuries[id] = { playerId: id, teamId: team.id, kind: rng.pick(INJURY_KINDS), daysLeft: days, total: days };
+    if (days >= 30) addNews(season, `${team.abbrev}'s ${p.name} is out about ${Math.round(days / 7)} weeks (${season.injuries[id]!.kind.toLowerCase()})`, "injury", team.id);
   }
 }
 
@@ -207,6 +343,7 @@ function playGame(season: Season, id: string, day: number, homeId: string, awayI
     ...(playoff ? { playoff: true, seriesId: playoff.seriesId } : {}),
   };
   season.results[id] = stored;
+  for (const line of updateGameRecords(season, stored)) addNews(season, line, "record");
   for (const [t, box] of [[home, r.home], [away, r.away]] as const) {
     for (const g of Object.values(box.goalies)) if (g.toi > 0) season.goalieLastDay[g.playerId] = day;
     rollInjuries(season, t, box, rng);
@@ -243,7 +380,7 @@ export function simDay(season: Season): StoredGame[] {
       if (s.winner) continue;
       const n = s.games.length + 1;
       const highHome = [1, 2, 5, 7].includes(n);
-      const id = `p${round[0]!.round}-${s.id}-${n}`;
+      const id = `${season.year}-p${round[0]!.round}-${s.id}-${n}`;
       const g = playGame(season, id, day, highHome ? s.high : s.low, highHome ? s.low : s.high, rng, { seriesId: s.id });
       s.games.push(id);
       if (g.winner === s.high) s.highWins++; else s.lowWins++;
@@ -313,6 +450,9 @@ function advancePlayoffs(season: Season) {
   if (last.length === 1) {
     season.champion = last[0]!.winner;
     season.phase = "done";
+    const champ = season.teams.find((t) => t.id === season.champion)!;
+    addNews(season, `${champ.name} win the ${season.year} championship!`, "award", champ.id);
+    season.awards = computeAwards(season);
     return;
   }
   const table = standings(season);
@@ -410,6 +550,7 @@ export function playerStats(season: Season, playoff = false) {
           playerId: s.playerId, teamId: box.teamId, gp: 0, g: 0, a: 0, pts: 0, pm: 0, pim: 0, sog: 0, ppg: 0, gwg: 0, toi: 0,
           ...zeros(SKATER_SUMS),
         };
+        r.teamId = box.teamId; // most recent team (players can be traded)
         r.gp++; r.g += s.goals; r.a += s.assists; r.pts += s.goals + s.assists; r.pm += s.plusMinus;
         r.pim += s.pim; r.sog += s.shots; r.ppg += s.ppg; r.toi += s.toi;
         for (const k of SKATER_SUMS) r[k] += s[k] ?? 0;
@@ -422,6 +563,7 @@ export function playerStats(season: Season, playoff = false) {
           playerId: x.playerId, teamId: box.teamId, gp: 0, gs: 0, w: 0, l: 0, otl: 0, sa: 0, sv: 0, ga: 0, so: 0, toi: 0,
           ...zeros(GOALIE_SUMS),
         };
+        r.teamId = box.teamId;
         r.gp++; r.sa += x.shotsAgainst; r.sv += x.saves; r.ga += x.goalsAgainst; r.toi += x.toi;
         for (const k of GOALIE_SUMS) r[k] += x[k] ?? 0;
         if (i === 0) {

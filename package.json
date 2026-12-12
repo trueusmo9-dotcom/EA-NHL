@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim:career": "tsx src/cli/simCareer.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

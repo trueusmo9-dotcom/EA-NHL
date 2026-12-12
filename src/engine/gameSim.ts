@@ -47,6 +47,9 @@ interface TeamState {
   lastStrength: string;
   fShare: readonly number[];
   dShare: readonly number[];
+  /** Staff quality, -1..1 (0 = average). */
+  coach: number;
+  goalieCoach: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -111,6 +114,8 @@ export class GameSim {
       prevOnIce: new Set(),
       stTime: 0,
       lastStrength: "EV",
+      coach: ((team.staff?.coach.rating ?? 50) - 50) / 50,
+      goalieCoach: ((team.staff?.goalie.rating ?? 50) - 50) / 50,
       fShare: T.deployments[team.settings?.deployment ?? "standard"].f,
       dShare: T.deployments[team.settings?.deployment ?? "standard"].d,
     };
@@ -354,7 +359,8 @@ export class GameSim {
   private attemptRate(att: TeamState, def: TeamState, overtime: boolean, remaining: number): number {
     const attack = this.avg(att, offenceRating, true);
     const defence = this.avg(def, defenceRating, true);
-    let rate = T.baseAttemptRate * Math.exp(T.attackVsDefenceWeight * (attack - defence) / 50);
+    let rate = T.baseAttemptRate * Math.exp(T.attackVsDefenceWeight * (attack - defence) / 50
+      + T.coachAttack * att.coach - T.coachDefence * def.coach);
 
     const ratio = this.skaterCount(att, def, overtime) / this.skaterCount(def, att, overtime);
     rate *= Math.pow(ratio, T.manpowerAttemptExp);
@@ -434,7 +440,7 @@ export class GameSim {
       ) * Math.pow(def.goalieIn && att.goalieIn ? ratio : 1, T.manpowerQualityExp)
         * (isRebound ? T.reboundQuality : 1);
       xg = clamp(xg, 0.005, 0.6);
-      pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending)), 0.005, 0.6);
+      pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending) - T.goalieCoachEffect * def.goalieCoach), 0.005, 0.6);
     }
     sl.ixg += xg;
     att.box.xg += xg;

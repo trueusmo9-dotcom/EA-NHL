@@ -61,6 +61,11 @@ export const TUNING = {
   takeawayRate: 0.0085,       // (~6/game)
   giveawayRate: 0.011,        // (~8/game)
 
+  // ---- coaching staff (effect of a 100-rated vs 50-rated coach) ----
+  coachAttack: 0.05,
+  coachDefence: 0.04,
+  goalieCoachEffect: 0.04,
+
   // ---- deployment & fatigue ----
   forwardShiftSeconds: 45,
   defenceShiftSeconds: 50,

@@ -3,6 +3,7 @@
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
 import type { Lineup, Player, Position, SkaterRatings, Team } from "./types.js";
+import { makeTeamStaff } from "./staff.js";
 
 const FIRST = ["Connor","Jack","Liam","Noah","Lucas","Ethan","Mason","Logan","Owen","Carter","Nathan","Tyler","Ryan","Dylan","Cole","Brady","Evan","Mikko","Elias","Viktor","Anton","Oskar","Matvei","Nikita","Filip","Jonas","Lukas","Marco","Alex","Sam","Brandon","Jake","Kyle","Zach","Mitch","Adam","Gabriel","Mathieu","Felix","Hugo","Jesper","Rasmus","Kasper","Ilya","Artem","Dmitri","Jakub","Tomas","Patrik","Leon","Moritz","Nico","Samuel","Isaac","Wyatt","Hunter","Quinn","Shane","Travis","Derek"];
 const LAST = ["Mitchell","Bouchard","Larsson","Novak","Petrov","Kowalski","Lindqvist","Tremblay","Gagnon","Roy","MacDonald","Campbell","Fraser","Sorensen","Virtanen","Korhonen","Hughes","Barrett","Duchene","Lemieux","Marchand","Stastny","Andersson","Karlsson","Holm","Volkov","Sokolov","Wilson","Thompson","Reid","Murray","Graham","Hall","Stewart","Hartley","Benn","Kane","Ryder","Pelletier","Dubois","Fortin","Lindgren","Nieminen","Kask","Hrabe","Ekholm","Bergstrom","Laine","Rantanen","Morozov","Zaitsev","Dvorak","Hronek","Svoboda","Kessler","Dahl","Strand","Moreau","Girard","Lavoie","Cote","Paquette","Boyd","Sutter","Doan","Keller","Larkin","Tkachuk","Ward","Brennan","Fitzgerald","O'Connell","Byrne","Callahan","Dorsey","Whitfield","Ashby"];
@@ -61,12 +62,13 @@ function skater(rng: Rng, pos: Position, level: number): SkaterRatings {
 }
 
 /** Creates a player. `idPrefix` keeps ids unique across leagues and call-ups. */
-export function makePlayer(rng: Rng, pos: Position, level: number, id: string): Player {
+export function makePlayer(rng: Rng, pos: Position, level: number, id: string, age?: number): Player {
   const p: Player = {
     id,
-    name: `${rng.pick(FIRST)} ${rng.pick(LAST)}`,
+    name: randomName(rng),
     position: pos,
-    age: rng.int(19, 36),
+    // NHL ages bunch up in the mid-20s (average about 27)
+    age: age ?? Math.round(Math.max(19, Math.min(38, rng.normal(pos === "G" ? 28 : 27, 3.8)))),
   };
   if (pos === "G") {
     p.goalie = {
@@ -77,7 +79,17 @@ export function makePlayer(rng: Rng, pos: Position, level: number, id: string): 
   } else {
     p.skater = skater(rng, pos, level);
   }
+  setPotential(p, rng);
   return p;
+}
+
+export const randomName = (rng: Rng) => `${rng.pick(FIRST)} ${rng.pick(LAST)}`;
+
+/** Hidden ceiling: young players have room to grow, veterans are what they are. */
+export function setPotential(p: Player, rng: Rng) {
+  const ovr = overall(p);
+  const room = p.age <= 19 ? rng.int(6, 16) : p.age <= 21 ? rng.int(3, 11) : p.age <= 23 ? rng.int(1, 7) : p.age <= 25 ? rng.int(0, 3) : 0;
+  p.potential = Math.min(95, ovr + room);
 }
 
 const PREF: Record<"C" | "LW" | "RW" | "D", Position[]> = {
@@ -193,11 +205,14 @@ export function generateTeam(
   for (const lvl of dLevels) players.push(makePlayer(rng, "D", lvl + quality + rng.normal(0, 4), id()));
   players.push(makePlayer(rng, "G", 55 + quality * 0.5 + rng.normal(0, 8), id()));
   players.push(makePlayer(rng, "G", 44 + rng.normal(0, 6), id()));
-  players.push(makePlayer(rng, "G", 38 + rng.normal(0, 5), id())); // 3rd goalie / reserve
+  // minor-league depth: a third goalie and a few young prospects
+  const reserves: Player[] = [makePlayer(rng, "G", 38 + rng.normal(0, 5), id(), rng.int(20, 26))];
+  for (const pos of ["C", "LW", "RW", "D", "D"] as const) reserves.push(makePlayer(rng, pos, 38 + rng.normal(0, 4), id(), rng.int(19, 22)));
 
   return {
     id: abbrev.toLowerCase(), name: `${city} ${nick}`, abbrev, conference, division,
-    players, lineup: autoLineup(players),
+    players, lineup: autoLineup(players), reserves,
+    staff: makeTeamStaff(rng, abbrev.toLowerCase()),
   };
 }
 

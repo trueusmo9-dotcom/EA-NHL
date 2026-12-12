@@ -29,9 +29,30 @@ export interface Player {
   age: number;
   /** Replacement player called up to cover injuries. */
   callup?: boolean;
+  /** True ceiling (hidden); scouts only see an estimate. */
+  potential?: number;
+  contract?: Contract;
+  draft?: { year: number; round: number; pick: number; teamId: string };
+  /** Awards won, e.g. "2027 Hart Trophy". */
+  awards?: string[];
+  retiredYear?: number;
+  /** Last team, kept for retired players and free agents. */
+  lastTeamId?: string;
   skater?: SkaterRatings;
   goalie?: GoalieRatings;
 }
+
+export interface Contract {
+  salary: number;  // millions per season (cap hit)
+  years: number;   // seasons remaining, including the current one
+  elc?: boolean;   // entry-level contract
+}
+
+export type StaffRole = "coach" | "dev" | "goalie" | "scout";
+export interface Staff { id: string; name: string; role: StaffRole; rating: number; age: number; salary: number }
+export type TeamStaff = Record<StaffRole, Staff>;
+
+export interface DraftPick { year: number; round: number; originalTeamId: string }
 
 /** Forward line: [LW, C, RW]. Defence pair: [LD, RD]. */
 export interface Lineup {
@@ -66,6 +87,12 @@ export interface Team {
   players: Player[];
   lineup: Lineup;
   settings?: TeamSettings;
+  /** Minor-league players and unsigned draft picks (not on the active roster, not on the cap). */
+  reserves?: Player[];
+  staff?: TeamStaff;
+  picks?: DraftPick[];
+  /** Cap charges from released players. */
+  deadCap?: { playerName: string; amount: number; years: number }[];
   /** The lineup actually used in the most recent game (after injuries and goalie rest). */
   tonight?: Lineup;
 }
