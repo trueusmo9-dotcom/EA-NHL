@@ -328,7 +328,7 @@ export function FreeAgents({ ctx }: { ctx: Ctx }) {
     <>
       <h2>Free agents</h2>
       <CapBar ctx={ctx} team={team} />
-      <p className="note">{open ? "Offer close to what a player asks and he signs; otherwise he counters. A movement clause (27+ or 7 seasons) or bonuses (35+) lower his price. Free-agent deals max out at 6 years, re-signings at 7. Lowball him three times and he walks away. Players ask good teams for a little less." : "Free agency opens after the draft and re-signing. You can still browse the pool."}</p>
+      <p className="note">{open ? "Offer close to what a player asks and he signs; otherwise he counters. A movement clause (27+ or 7 seasons) or bonuses (35+) lower his price. Free-agent deals max out at 6 years, re-signings at 7. Lowball him three times and he walks away. Players ask good teams for a little less, and veterans (especially 32+) want to win: they take real discounts from contenders and charge rebuilding teams more. When several teams want the same player, veterans usually pick the contender." : "Free agency opens after the draft and re-signing. You can still browse the pool."}</p>
       {offer && (() => {
         const p = offer.sheet ? ctx.players.get(offer.id) : season.freeAgents.find((x) => x.id === offer.id);
         if (!p || (offer.sheet && !season.rfa?.[offer.id])) return null; // signed elsewhere since the form was opened

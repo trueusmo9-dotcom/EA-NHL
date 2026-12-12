@@ -466,14 +466,23 @@ function releaseToFA(s: Season, t: Team, p: Player, news = true) {
 
 // ------------------------------------------------------------ free agency
 
-/** What a free agent wants from a given team (better teams get a discount). */
-export function faAsk(s: Season, p: Player, teamId: string) {
+/** How good a team looks to a free agent: -1 (lottery team) .. +1 (top contender), from last season. */
+export function winAppeal(s: Season, teamId: string) {
   const last = s.history[s.history.length - 1];
   const row = last?.standings.find((x) => x.teamId === teamId);
   const pct = row ? row.pts / (2 * Math.max(1, row.gp)) : 0.5;
+  return Math.max(-1, Math.min(1, (pct - 0.5) / 0.12));
+}
+/** How much a player cares about winning: little before 27, most from 32 on. */
+export const winWeight = (p: Player) => Math.max(0, Math.min(1, (p.age - 26) / 6));
+
+/** What a free agent wants from a given team. Everyone gives good teams a small discount;
+ *  veterans give contenders a real one and charge rebuilding teams a premium. */
+export function faAsk(s: Season, p: Player, teamId: string) {
+  const w = winAppeal(s, teamId), k = 0.03 + 0.11 * winWeight(p);
   const base = askingSalary(p, contractYear(s), s.market);
   const { min, max } = capFor(contractYear(s));
-  const salary = Math.min(max, Math.max(min, Math.round(base * (1.08 - 0.25 * (pct - 0.5)) * 20) / 20));
+  const salary = Math.min(max, Math.max(min, Math.round(base * 1.05 * (1 - k * w) * 20) / 20));
   return { salary, years: Math.min(6, askingYears(p)) };
 }
 
@@ -591,7 +600,11 @@ export function aiRosterMoves(s: Season, autoUser = false) {
   const rng = rngFor(s, 3);
   const teams = [...s.teams].filter((t) => autoUser || t.id !== s.userTeamId).sort(() => rng.next() - 0.5);
   for (let pass = 0; pass < 4; pass++) {
+    // every team chases its top targets at each position; then each wanted player picks among
+    // his suitors: veterans lean hard toward contenders, young players mostly go where they fit
+    const offers = new Map<string, { t: Team; ask: { salary: number; years: number } }[]>();
     for (const t of teams) {
+      if (t.players.length >= MAX_ACTIVE) continue;
       for (const g of ["G", "D", "F"]) {
         const have = t.players.filter((p) => group(p) === g).length;
         const worst = Math.min(...t.players.filter((p) => group(p) === g).map(overall), 99);
@@ -599,9 +612,25 @@ export function aiRosterMoves(s: Season, autoUser = false) {
           .map((p) => ({ p, ask: faAsk(s, p, t.id) }))
           .filter((x) => x.ask.salary <= capRoom(s, t) - (have < NEED[g]! ? 0 : 3))
           .sort((a, b) => (overall(b.p) - 38) / (b.ask.salary + 1.5) - (overall(a.p) - 38) / (a.ask.salary + 1.5));
-        const pick = fa[0];
-        if (pick && t.players.length < MAX_ACTIVE) sign(s, t, pick.p, pick.ask.salary, pick.ask.years);
+        for (const x of fa.slice(0, 2)) {
+          if (!offers.has(x.p.id)) offers.set(x.p.id, []);
+          offers.get(x.p.id)!.push({ t, ask: x.ask });
+        }
       }
+    }
+    const signedThisPass = new Map<string, Set<string>>();
+    const wanted = s.freeAgents.filter((p) => offers.has(p.id)).sort((a, b) => overall(b) - overall(a));
+    for (const p of wanted) {
+      const suitors = offers.get(p.id)!.filter(({ t, ask }) => t.players.length < MAX_ACTIVE && ask.salary <= capRoom(s, t)
+        && !signedThisPass.get(t.id)?.has(group(p)));
+      if (!suitors.length) continue;
+      const w = winWeight(p);
+      const appeal = (x: { t: Team; ask: { salary: number } }) => 2.2 * w * winAppeal(s, x.t.id) + 0.4 * (1 - w) * winAppeal(s, x.t.id)
+        + 0.15 * x.ask.salary + rng.normal(0, 0.5);
+      const best = suitors.map((x) => ({ x, v: appeal(x) })).reduce((a, b) => (b.v > a.v ? b : a)).x;
+      sign(s, best.t, p, best.ask.salary, best.ask.years);
+      if (!signedThisPass.has(best.t.id)) signedThisPass.set(best.t.id, new Set());
+      signedThisPass.get(best.t.id)!.add(group(p));
     }
   }
   for (const t of teams) {
