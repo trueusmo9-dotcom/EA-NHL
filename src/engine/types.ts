@@ -38,6 +38,13 @@ export interface Player {
   retiredYear?: number;
   /** Last team, kept for retired players and free agents. */
   lastTeamId?: string;
+  /** Age and season (end year) of his first NHL contract, for waiver eligibility. */
+  signedAge?: number;
+  signedYear?: number;
+  /** How well known he is around the league, 0–100. */
+  fame?: number;
+  /** Market standing, refreshed each off-season (drives salary asks and rankings). */
+  market?: { score: number; rank: number; perf: number; perfZ: number; ratingZ: number; fameZ: number; off: number; def: number };
   skater?: SkaterRatings;
   goalie?: GoalieRatings;
 }
@@ -76,6 +83,16 @@ export interface TeamSettings {
   deployment: Deployment;
   /** "rotate": backup starts most back-to-backs; "starter": starter plays unless hurt. */
   goalies: "rotate" | "starter";
+  /** Team style: trade chances for and against. */
+  style?: "defensive" | "balanced" | "offensive";
+  /** Forecheck pressure: more takeaways and shots, but more odd-man rushes against, penalties and fatigue. */
+  forecheck?: "passive" | "normal" | "aggressive";
+  /** How much the team hits: more hits and loose pucks, more penalties. */
+  physicality?: "low" | "normal" | "high";
+  /** Put a chosen line out against the opponent's top line (home team has last change). */
+  matchLines?: boolean;
+  /** Which forward line (0-3) faces the opponent's top line. */
+  matchLine?: number;
 }
 
 export interface Team {

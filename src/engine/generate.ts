@@ -149,7 +149,10 @@ export function autoLineup(players: Player[], unavailable: ReadonlySet<string> =
   };
 }
 
-export const DEFAULT_SETTINGS = { autoLines: true, deployment: "standard", goalies: "rotate" } as const;
+export const DEFAULT_SETTINGS = {
+  autoLines: true, deployment: "standard", goalies: "rotate",
+  style: "balanced", forecheck: "normal", physicality: "normal", matchLines: true, matchLine: 2,
+} as const;
 
 /**
  * Keeps a GM's lines but swaps out anyone injured (or no longer on the roster)

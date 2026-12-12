@@ -4,15 +4,8 @@ import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
 import type { Player, SkaterRatings } from "./types.js";
 
-/** Salary-cap figures by season end-year. 2027 and 2028 are the real NHL numbers; later years grow ~5%. */
-export function capFor(year: number): { ceiling: number; floor: number; min: number; max: number; elc: number } {
-  let ceiling = year <= 2027 ? 104 : year === 2028 ? 113.5 : 113.5 * 1.05 ** (year - 2028);
-  ceiling = Math.round(ceiling * 10) / 10;
-  const floor = year <= 2027 ? 76.9 : year === 2028 ? 83.9 : Math.round(ceiling * 0.74 * 10) / 10;
-  // league minimum rises with the cap; entry-level deals sit just above it
-  const min = Math.round(0.85 * Math.max(1, ceiling / 104) * 40) / 40;
-  return { ceiling, floor, min, max: Math.round(ceiling * 0.2 * 10) / 10, elc: Math.round((min + 0.1) * 40) / 40 };
-}
+import { capFor } from "./league.js";
+export { capFor };
 
 const clampR = (x: number) => Math.round(Math.max(20, Math.min(99, x)));
 
@@ -68,8 +61,9 @@ export function leagueAverages(teams: { players: Player[] }[]) {
 export function askingSalary(p: Player, year: number, market: Market = DEFAULT_MARKET): number {
   const { min, max, ceiling } = capFor(year);
   const ovr = overall(p);
-  const z = p.goalie ? (ovr - market.ref.goalie) / market.ref.goalieSd : (ovr - market.ref.skater) / market.ref.skaterSd;
-  let excess = 0.16 * ceiling * Math.max(0, Math.min(1, (z + 0.8) / 3.6)) ** 1.6 * market.scale;
+  // league standing (rating + recent performance + fame) when known, else rating alone
+  const z = p.market ? p.market.score : p.goalie ? (ovr - market.ref.goalie) / market.ref.goalieSd : (ovr - market.ref.skater) / market.ref.skaterSd;
+  let excess = 0.16 * ceiling * Math.max(0, Math.min(1, (z + 1.0) / 3.8)) ** 1.25 * market.scale;
   if (p.age >= 33) excess *= 0.75; else if (p.age >= 31) excess *= 0.9;
   if (p.age <= 23 && (p.potential ?? ovr) > ovr + 5) excess *= 1.08;
   return Math.round(Math.min(max, min + excess) * 20) / 20;
@@ -125,7 +119,7 @@ export function assignInitialContracts(teams: { players: Player[] }[], year: num
     }
   }
   // new deals in a rising-cap league run ~10% richer than the founding contracts
-  return { scale: k * 1.25, ref };
+  return { scale: k * 1.05, ref };
 }
 
 // ------------------------------------------------------------- development

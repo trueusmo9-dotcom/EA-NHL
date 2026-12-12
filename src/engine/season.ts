@@ -7,9 +7,12 @@ import { simulateGame } from "./gameSim.js";
 import { autoLineup, generateLeague, makePlayer, repairLineup } from "./generate.js";
 import { assignInitialContracts, askingSalary, capFor, leagueAverages, type Market } from "./players.js";
 import { makeStaffPool } from "./staff.js";
+import { DEFAULT_LEAGUE_SETTINGS, REAL_CAPS, useCapTable, type CapTable, type LeagueSettings } from "./league.js";
 import { updateGameRecords, type GameRecord } from "./records.js";
 import { computeAwards } from "./awards.js";
 import { overall } from "./ratings.js";
+import { elcYears } from "./rules.js";
+import { computeMarket, initialFame } from "./market.js";
 import type { DraftPick, GameEvent, GameResult, Player, Position, Staff, Team, TeamBox } from "./types.js";
 
 // ------------------------------------------------------------------- types
@@ -51,11 +54,14 @@ export interface ArchivedSkater {
   playerId: string; name: string; pos: Position; teamId: string; age: number;
   gp: number; g: number; a: number; pts: number; pm: number; pim: number; sog: number; ppg: number; shg: number; gwg: number;
   hits: number; blocks: number; toi: number;
+  /** Offensive and defensive value (see market.ts). */
+  off?: number; def?: number;
   po?: { gp: number; g: number; a: number; pts: number };
 }
 export interface ArchivedGoalie {
   playerId: string; name: string; teamId: string; age: number;
   gp: number; gs: number; w: number; l: number; otl: number; sa: number; sv: number; ga: number; so: number; toi: number;
+  xga?: number; gsax?: number;
   po?: { gp: number; w: number; sa: number; sv: number; ga: number; so: number };
 }
 
@@ -68,10 +74,19 @@ export interface DraftState {
   lottery: { teamId: string; from: number; to: number }[];
 }
 
+export interface OfferSheet { playerId: string; fromTeamId: string; teamId: string; salary: number; years: number; comp: { round: number; count: number }[] }
+export interface TradeOffer {
+  id: string; teamId: string;
+  /** What they send you / what they want from you. */
+  give: ({ kind: "player"; id: string } | { kind: "pick"; pick: DraftPick })[];
+  get: ({ kind: "player"; id: string } | { kind: "pick"; pick: DraftPick })[];
+  expires: number; note: string;
+}
+
 export interface NewsItem { year: number; day: number; text: string; teamId?: string; off?: boolean; kind?: "trade" | "signing" | "record" | "award" | "injury" | "draft" | "retire" | "staff" }
 
 export interface Season {
-  version: 4;
+  version: 5;
   seed: number;
   year: number;
   teams: Team[];
@@ -99,6 +114,20 @@ export interface Season {
   draft?: DraftState;
   /** Training-camp rating changes, shown during the preseason. */
   camp?: { playerId: string; name: string; teamId: string; delta: number; ovr: number }[];
+  /** Restricted free agents this off-season: whose rights, qualifying offer, and whether it was extended. */
+  rfa?: Record<string, { teamId: string; qo: number; qualified: boolean }>;
+  /** Contract talks: lowball count by "team:player:phase". */
+  talks?: Record<string, number>;
+  /** Offer sheets signed by your RFAs, waiting for you to match or take the picks. */
+  offerSheets?: OfferSheet[];
+  /** Trade offers AI GMs have sent you. */
+  offers?: TradeOffer[];
+  /** Long-term injury relief in use, by player. */
+  ltir: Record<string, { teamId: string; relief: number; full: boolean; healed?: boolean }>;
+  /** The sliders. */
+  settings: LeagueSettings;
+  /** Salary cap by season end-year (real for 2026-27 and 2027-28, drawn each off-season after). */
+  caps: CapTable;
   /** League-average overall (active skaters, active goalies) at creation; development is re-centred on these each summer. */
   ratingTargets: { skater: number; goalie: number; skaterSd: number; goalieSd: number };
   /** Salary pricing calibrated to the founding league's payrolls; every contract uses it. */
@@ -119,8 +148,10 @@ export const ROUND_NAMES = ["First round", "Second round", "Conference final", "
 
 // ------------------------------------------------------------------- setup
 
-export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR): Season {
+export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR, settings: LeagueSettings = DEFAULT_LEAGUE_SETTINGS): Season {
   const rng = new Rng(seed + 7);
+  const caps: CapTable = { ...REAL_CAPS };
+  useCapTable(caps);
   const teams = generateLeague(seed);
   const market = assignInitialContracts(teams, year, rng);
   for (const t of teams) {
@@ -143,9 +174,15 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR):
     p.contract = { salary: askingSalary(p, year, market), years: 1 };
     freeAgents.push(p);
   }
+  // when each founding player signed his first NHL contract (for waiver exemption)
+  for (const p of [...teams.flatMap((t) => [...t.players, ...(t.reserves ?? [])]), ...freeAgents]) {
+    p.signedAge = Math.min(p.age, Math.max(18, p.age - rng.int(0, 2) - Math.max(0, p.age - 21)));
+    p.signedYear = year - (p.age - p.signedAge);
+  }
+  initialFame([...teams.flatMap((t) => [...t.players, ...(t.reserves ?? [])]), ...freeAgents]);
   const schedule = buildSchedule(teams, new Rng(seed + 1), `${year}-`);
-  return {
-    version: 4, seed, year, teams,
+  const season: Season = {
+    version: 5, seed, year, teams,
     userTeamId: userTeamId ?? teams[0]!.id,
     schedule, dayCount: Math.max(...schedule.map((g) => g.day)) + 1,
     currentDay: 0, phase: "regular", results: {}, injuries: {}, goalieLastDay: {},
@@ -154,7 +191,12 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR):
     staffPool: makeStaffPool(rng, year), tradeDeadlineDay: 150, nextId: 1,
     ratingTargets: leagueAverages(teams),
     market,
+    settings: { ...settings },
+    caps,
+    ltir: {},
   };
+  computeMarket(season);
+  return season;
 }
 
 export { leagueAverages };
@@ -258,8 +300,73 @@ export function dateToDay(season: Season, d: Date): number {
 
 const INJURY_KINDS = ["Upper body", "Lower body", "Knee", "Ankle", "Shoulder", "Hand", "Groin", "Concussion", "Back"];
 
+/** Players who can't dress: injured, or healed but still on LTIR until the team is cap compliant. */
 function injuredSet(season: Season): Set<string> {
-  return new Set(Object.keys(season.injuries));
+  return new Set([...Object.keys(season.injuries), ...Object.keys(season.ltir ?? {})]);
+}
+
+/** Average salary of active-roster players (the new-CBA cap on LTIR relief). */
+export function leagueAverageSalary(s: Season) {
+  const sal = s.teams.flatMap((t) => t.players.map((p) => p.contract?.salary ?? 0));
+  return sal.reduce((a, b) => a + b, 0) / Math.max(1, sal.length);
+}
+
+/**
+ * Long-term injured reserve. A player expected to miss 10+ games and 24+ days goes on LTIR
+ * and his team may exceed the cap. New CBA: relief is capped at the league-average salary
+ * unless he's out for the rest of the season and playoffs. Relief = (capped) cap hit minus
+ * whatever cap space the team had when he was placed.
+ */
+function updateLtir(s: Season) {
+  s.ltir ??= {};
+  if (s.phase !== "regular") return;
+  const daysLeft = s.dayCount - s.currentDay;
+  if (daysLeft < 24) return; // LTIR can't be used in the last 24 days
+  const avg = leagueAverageSalary(s);
+  const ceiling = capFor(s.year).ceiling;
+  for (const inj of Object.values(s.injuries)) {
+    if (s.ltir[inj.playerId] || inj.daysLeft < 24) continue;
+    const t = s.teams.find((x) => x.id === inj.teamId)!;
+    const p = t.players.find((x) => x.id === inj.playerId);
+    if (!p?.contract) continue;
+    const full = inj.daysLeft >= daysLeft + 30;
+    const hit = full ? p.contract.salary : Math.min(p.contract.salary, avg);
+    const relief0 = Object.values(s.ltir).filter((x) => x.teamId === t.id).reduce((a, x) => a + x.relief, 0);
+    const space = Math.max(0, ceiling + relief0 - payroll(t));
+    s.ltir[p.id] = { teamId: t.id, relief: Math.round(Math.max(0, hit - space) * 100) / 100, full };
+    if (t.id === s.userTeamId) addNews(s, `${t.abbrev} place ${p.name} on LTIR (${s.ltir[p.id]!.relief > 0 ? `$${s.ltir[p.id]!.relief.toFixed(2)}M of cap relief` : "no relief needed"})`, "injury", t.id);
+  }
+}
+
+/**
+ * A healed LTIR player can only come off once his team is back under the cap without his
+ * relief. AI teams make room right away; the user's player waits until the user does.
+ */
+export function tryActivateLtir(s: Season) {
+  const ceiling = capFor(s.year).ceiling;
+  for (const [id, x] of Object.entries(s.ltir ?? {})) {
+    if (s.injuries[id]) continue;
+    const t = s.teams.find((tt) => tt.id === x.teamId);
+    if (!t || !t.players.some((p) => p.id === id)) { delete s.ltir[id]; continue; }
+    const others = Object.entries(s.ltir).filter(([k, v]) => k !== id && v.teamId === t.id).reduce((a, [, v]) => a + v.relief, 0);
+    if (t.id !== s.userTeamId) makeCapRoom(s, t, ceiling + others);
+    if (payroll(t) <= ceiling + others + 0.001) {
+      delete s.ltir[id];
+      if (t.id === s.userTeamId) addNews(s, `${t.players.find((p) => p.id === id)!.name} is activated off LTIR`, "injury", t.id);
+    } else x.healed = true;
+  }
+}
+
+/** AI cap compliance: send waiver-exempt players down first, then waive the least valuable salary. */
+function makeCapRoom(s: Season, t: Team, limit: number) {
+  for (let guard = 0; guard < 6 && payroll(t) > limit; guard++) {
+    const cands = t.players.filter((p) => p.contract && !s.injuries[p.id] && !s.ltir[p.id] && p.contract.salary > capFor(s.year).min)
+      .sort((a, b) => overall(a) - overall(b));
+    const p = cands[0];
+    if (!p) return;
+    t.players.splice(t.players.indexOf(p), 1);
+    (t.reserves ??= []).push(p);
+  }
 }
 
 /**
@@ -278,7 +385,7 @@ function ensureHealthyRoster(season: Season, team: Team, rng: Rng) {
         .sort((a, b) => overall(b) - overall(a))[0];
       if (!farm) break;
       team.reserves.splice(team.reserves.indexOf(farm), 1);
-      farm.contract ??= { salary: capFor(season.year).elc, years: 3, elc: true }; // signing a draft pick to call him up
+      farm.contract ??= { salary: capFor(season.year).elc, years: elcYears(farm.age), elc: true }; // signing a draft pick to call him up
       team.players.push(farm);
       if (team.id === season.userTeamId) addNews(season, `${team.abbrev} call up ${farm.name} (${farm.position}) from the minors`, "signing", team.id);
       have++;
@@ -314,7 +421,7 @@ function rollInjuries(season: Season, team: Team, box: TeamBox, rng: Rng) {
   const dressed = [...Object.keys(box.skaters), ...Object.values(box.goalies).filter((g) => g.toi > 0).map((g) => g.playerId)];
   for (const id of dressed) {
     const p = byId.get(id)!;
-    const base = p.goalie ? 0.0018 : 0.0055;
+    const base = (p.goalie ? 0.0018 : 0.0055) * (season.settings?.injuryRate ?? 1);
     const toughness = p.skater ? 1 + (50 - p.skater.physical) / 200 : 1;
     if (!rng.chance(base * toughness)) continue;
     const r = rng.next();
@@ -352,7 +459,7 @@ const KEEP_EVENTS = new Set(["goal", "penalty", "shootout", "period_end"]);
 
 /** Simulates the next day (regular season or playoffs). Returns the games played. */
 export function simDay(season: Season): StoredGame[] {
-  if (season.phase === "done") return [];
+  if (season.phase !== "regular" && season.phase !== "playoffs") return [];
   const day = season.currentDay;
   const rng = new Rng((season.seed ^ (day * 2654435761)) >>> 0);
 
@@ -360,6 +467,8 @@ export function simDay(season: Season): StoredGame[] {
   for (const [id, inj] of Object.entries(season.injuries)) {
     if (--inj.daysLeft <= 0) delete season.injuries[id];
   }
+  tryActivateLtir(season);
+  dailyHooks.forEach((h) => h(season, rng));
 
   const played: StoredGame[] = [];
   if (season.phase === "regular") {
@@ -367,6 +476,7 @@ export function simDay(season: Season): StoredGame[] {
       if (g.day !== day || season.results[g.id]) continue;
       played.push(playGame(season, g.id, day, g.home, g.away, rng));
     }
+    updateLtir(season);
     season.currentDay++;
     if (season.currentDay >= season.dayCount) startPlayoffs(season);
   } else {
@@ -389,6 +499,9 @@ export function simDay(season: Season): StoredGame[] {
 }
 
 export const seasonDone = (s: Season) => s.phase === "done";
+
+/** Extra daily logic registered by other modules (AI trades), run before each day's games. */
+export const dailyHooks: ((s: Season, rng: Rng) => void)[] = [];
 export const regularSeasonDone = (s: Season) => s.phase !== "regular";
 
 // ----------------------------------------------------------------- playoffs

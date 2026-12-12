@@ -9,9 +9,15 @@ import {
   askingSalary, askingYears, capFor, developPlayer, hash01, playerValue, retireChance, scoutedPotential,
 } from "./players.js";
 import { makeStaffPool, STAFF_BUDGET, staffCost } from "./staff.js";
+import { drawCap } from "./league.js";
+import { computeMarket, goalieValue, leagueCA60, updateFame, valueMetrics } from "./market.js";
+import {
+  arbitrationEligible, CONTRACT_LIMIT, contractCount, elcYears, isUFA, offerSheetComp, qualifyingOffer, waiverExempt,
+} from "./rules.js";
+import { tryActivateLtir } from "./season.js";
 import {
   addNews, buildSchedule, leagueAverages, newId, payroll, playerStats, standings,
-  type ArchivedGoalie, type ArchivedSkater, type DraftSlot, type Season, type SeasonArchive,
+  type ArchivedGoalie, type ArchivedSkater, type DraftSlot, type OfferSheet, type Season, type SeasonArchive,
 } from "./season.js";
 import type { Player, Position, Staff, Team } from "./types.js";
 
@@ -45,10 +51,12 @@ export function archiveSeason(s: Season): SeasonArchive {
   }));
   if (s.champion) result.set(s.champion, "Champion");
 
+  const lg = leagueCA60([...reg.skaters.values()]);
   const skaters: ArchivedSkater[] = [...reg.skaters.values()].map((r) => {
     const p = who.get(r.playerId);
     const q = po.skaters.get(r.playerId);
     return {
+      ...valueMetrics(r, lg),
       playerId: r.playerId, name: p?.name ?? "?", pos: p?.position ?? "C", teamId: r.teamId, age: p?.age ?? 0,
       gp: r.gp, g: r.g, a: r.a, pts: r.pts, pm: r.pm, pim: r.pim, sog: r.sog, ppg: r.ppg, shg: r.shg, gwg: r.gwg,
       hits: r.hits, blocks: r.blocks, toi: Math.round(r.toi),
@@ -61,6 +69,7 @@ export function archiveSeason(s: Season): SeasonArchive {
     return {
       playerId: r.playerId, name: p?.name ?? "?", teamId: r.teamId, age: p?.age ?? 0,
       gp: r.gp, gs: r.gs, w: r.w, l: r.l, otl: r.otl, sa: r.sa, sv: r.sv, ga: r.ga, so: r.so, toi: Math.round(r.toi),
+      xga: Math.round(r.xga * 10) / 10, gsax: goalieValue(r),
       ...(q ? { po: { gp: q.gp, w: q.w, sa: q.sa, sv: q.sv, ga: q.ga, so: q.so } } : {}),
     };
   });
@@ -86,6 +95,7 @@ export function startOffseason(s: Season): SeasonArchive {
   const rng = rngFor(s, 1);
   const archive = archiveSeason(s);
   s.history.push(archive);
+  updateFame(s);
 
   // retirements (players on teams, in the minors and unsigned)
   const retire = (p: Player, teamId?: string) => {
@@ -108,8 +118,18 @@ export function startOffseason(s: Season): SeasonArchive {
   });
 
   // a year comes off every contract; dead money too
+  s.ltir = {};
+  s.rfa = {};
+  s.talks = {};
+  s.offerSheets = [];
   for (const t of s.teams) {
     for (const p of allTeamPlayers(t)) if (p.contract) p.contract.years -= 1;
+    // expiring young players are restricted free agents: their team can qualify them
+    for (const p of allTeamPlayers(t)) {
+      if (p.contract && p.contract.years <= 0 && !isUFA(s, p)) {
+        s.rfa[p.id] = { teamId: t.id, qo: qualifyingOffer(p, capFor(s.year + 1).min), qualified: t.id === s.userTeamId ? overall(p) >= 45 : false };
+      }
+    }
     t.deadCap = (t.deadCap ?? []).map((d) => ({ ...d, years: d.years - 1 })).filter((d) => d.years > 0);
     // unsigned draft picks lose their rights at 22
     t.reserves = (t.reserves ?? []).filter((p) => p.contract || p.age < 22);
@@ -130,6 +150,15 @@ export function startOffseason(s: Season): SeasonArchive {
     }
   }
 
+  // next season's salary cap
+  if (!s.caps[s.year + 1]) {
+    const prev = s.caps[s.year] ?? { ceiling: capFor(s.year).ceiling, floor: capFor(s.year).floor, growth: 5 };
+    s.caps[s.year + 1] = drawCap(prev, s.settings, rng);
+  }
+  const nc = s.caps[s.year + 1]!;
+  addNews(s, `The salary cap for ${s.year}–${String(s.year + 1).slice(2)} is set at $${nc.ceiling.toFixed(1)}M (${nc.growth >= 0 ? "+" : ""}${nc.growth}%), floor $${nc.floor.toFixed(1)}M`);
+
+  computeMarket(s);
   s.draft = setupDraft(s, rng);
   s.phase = "draft";
   return archive;
@@ -247,32 +276,148 @@ export function nextPayroll(t: Team) {
     .reduce((sum, p) => sum + p.contract!.salary, 0) + (t.deadCap ?? []).reduce((sum, d) => sum + d.amount, 0);
 }
 
-export function resignPlayer(s: Season, teamId: string, playerId: string, years: number): string | null {
+/** Offer one of your own pending free agents (or unsigned RFAs) a new deal. Up to 8 years. */
+export function resignPlayer(s: Season, teamId: string, playerId: string, salary: number, years: number): NegotiationResult {
   const t = s.teams.find((x) => x.id === teamId)!;
-  const p = allTeamPlayers(t).find((x) => x.id === playerId)!;
-  const ask = resignAsk(s, p);
-  const room = capFor(contractYear(s)).ceiling - nextPayroll(t);
-  if (t.players.includes(p) && ask.salary > room) return `Not enough cap space: he wants $${ask.salary.toFixed(2)}M and you have $${room.toFixed(2)}M.`;
-  p.contract = { salary: ask.salary, years: Math.max(1, Math.min(8, years)) };
-  addNews(s, `${t.abbrev} re-sign ${p.name} (${p.contract.years} yr, $${ask.salary.toFixed(2)}M)`, "signing", t.id);
-  return null;
+  const p = allTeamPlayers(t).find((x) => x.id === playerId);
+  if (!p) return { ok: false, message: "He's no longer with your team." };
+  if (t.players.includes(p) && salary > capRoom(s, t)) return { ok: false, message: `Not enough cap space ($${capRoom(s, t).toFixed(2)}M available).` };
+  const r = respond(s, teamId, p, resignAsk(s, p), salary, years, 8);
+  if (!r.ok) return r;
+  p.contract = { salary, years };
+  delete s.rfa?.[p.id];
+  addNews(s, `${t.abbrev} re-sign ${p.name} (${years} yr, $${salary.toFixed(2)}M)`, "signing", t.id);
+  return { ok: true, message: `${p.name} re-signed: ${years} yr at $${salary.toFixed(2)}M.` };
+}
+
+/** Toggle whether you'll extend a qualifying offer to one of your RFAs (keeps his rights). */
+export function setQualified(s: Season, playerId: string, q: boolean) {
+  const x = s.rfa?.[playerId];
+  if (x) x.qualified = q;
 }
 
 /** Ends re-signing: AI teams keep who they value, everyone else becomes a free agent. */
+/**
+ * End of re-signing (July 1). AI teams re-sign who they value and qualify useful RFAs.
+ * Your expiring UFAs and unqualified RFAs hit the market; qualified RFAs stay yours
+ * (unsigned) and you can keep negotiating through free agency. AI teams may also sign
+ * qualified RFAs (yours included) to offer sheets.
+ */
 export function finishResigning(s: Season, autoUser = false) {
   const rng = rngFor(s, 2);
+  s.rfa ??= {};
   for (const t of s.teams) {
+    const ai = t.id !== s.userTeamId || autoUser;
     for (const p of expiring(t).sort((a, b) => playerValue(b) - playerValue(a))) {
-      if (t.id !== s.userTeamId || autoUser) {
+      const rfa = s.rfa[p.id];
+      if (ai) {
         const ask = resignAsk(s, p);
         const useful = overall(p) >= 46 || playerValue(p) > 6;
         const keep = useful && p.age < 36 && ask.salary <= capFor(contractYear(s)).ceiling - nextPayroll(t) - 2 && rng.chance(0.85);
-        if (keep && p.contract) { p.contract = { salary: ask.salary, years: ask.years }; continue; }
-      }
+        if (keep && p.contract) { p.contract = { salary: ask.salary, years: ask.years }; delete s.rfa[p.id]; continue; }
+        if (rfa && overall(p) >= 42) { rfa.qualified = true; continue; }
+      } else if (rfa?.qualified) continue;
+      delete s.rfa[p.id];
       releaseToFA(s, t, p, false);
     }
   }
+  aiOfferSheets(s, rng, autoUser);
   s.phase = "freeagency";
+}
+
+/** Rarely, an AI team with cap room and its own picks signs another team's RFA to an offer sheet. */
+function aiOfferSheets(s: Season, rng: Rng, autoUser: boolean) {
+  const yr = contractYear(s);
+  const { ceiling, max } = capFor(yr);
+  for (const [id, r] of Object.entries(s.rfa ?? {})) {
+    if (!r.qualified) continue;
+    const owner = s.teams.find((t) => t.id === r.teamId)!;
+    const p = allTeamPlayers(owner).find((x) => x.id === id);
+    if (!p || playerValue(p) < 14 || !rng.chance(0.08)) continue;
+    const salary = Math.min(max, Math.round(resignAsk(s, p).salary * 1.2 * 20) / 20);
+    const comp = offerSheetComp(salary, ceiling);
+    const bidder = s.teams.filter((t) => t.id !== owner.id && t.id !== s.userTeamId && capRoom(s, t) > salary + 1 && hasCompPicks(s, t, comp))
+      .sort(() => rng.next() - 0.5)[0];
+    if (!bidder) continue;
+    const sheet = { playerId: id, fromTeamId: bidder.id, teamId: owner.id, salary, years: 5, comp };
+    addNews(s, `${bidder.abbrev} sign ${owner.abbrev}'s RFA ${p.name} to an offer sheet: $${salary.toFixed(2)}M × 5 (compensation: ${compText(comp)})`, "signing", owner.id);
+    if (owner.id === s.userTeamId && !autoUser) (s.offerSheets ??= []).push(sheet);
+    else resolveOfferSheet(s, sheet, playerValue(p) >= 12 && capRoom(s, owner) >= salary && rng.chance(0.75));
+  }
+}
+
+const compText = (c: { round: number; count: number }[]) => c.length ? c.map((x) => `${x.count > 1 ? `${x.count}× ` : ""}round ${x.round}`).join(", ") : "none";
+
+/** The offering team must own enough of its own future picks to pay compensation. */
+function hasCompPicks(s: Season, t: Team, comp: { round: number; count: number }[]) {
+  return comp.every((c) => (t.picks ?? []).filter((x) => x.originalTeamId === t.id && x.round === c.round && x.year > s.year).length >= c.count);
+}
+
+/** Match (keep the player at the sheet's terms) or let him go for the compensation picks. */
+export function resolveOfferSheet(s: Season, sheet: OfferSheet, match: boolean) {
+  const owner = s.teams.find((t) => t.id === sheet.teamId)!, bidder = s.teams.find((t) => t.id === sheet.fromTeamId)!;
+  const p = allTeamPlayers(owner).find((x) => x.id === sheet.playerId);
+  s.offerSheets = (s.offerSheets ?? []).filter((x) => x.playerId !== sheet.playerId);
+  delete s.rfa?.[sheet.playerId];
+  if (!p) return;
+  p.contract = { salary: sheet.salary, years: sheet.years };
+  if (match) { addNews(s, `${owner.abbrev} match the offer sheet and keep ${p.name}`, "signing", owner.id); return; }
+  owner.players = owner.players.filter((x) => x.id !== p.id);
+  owner.reserves = (owner.reserves ?? []).filter((x) => x.id !== p.id);
+  bidder.players.push(p);
+  for (const c of sheet.comp) {
+    for (let i = 0; i < c.count; i++) {
+      const pick = (bidder.picks ?? []).filter((x) => x.originalTeamId === bidder.id && x.round === c.round && x.year > s.year).sort((a, b) => a.year - b.year)[0];
+      if (!pick) continue;
+      bidder.picks = bidder.picks!.filter((x) => x !== pick);
+      (owner.picks ??= []).push(pick);
+    }
+  }
+  addNews(s, `${owner.abbrev} decline to match: ${p.name} joins ${bidder.abbrev}; ${owner.abbrev} receive ${compText(sheet.comp)}`, "signing", owner.id);
+}
+
+/** You sign another team's qualified RFA to an offer sheet; his team matches or takes your picks. */
+export function userOfferSheet(s: Season, playerId: string, salary: number, years: number): NegotiationResult {
+  const r = s.rfa?.[playerId];
+  const me = s.teams.find((t) => t.id === s.userTeamId)!;
+  if (!r?.qualified || r.teamId === me.id) return { ok: false, message: "He isn't an offer-sheet-eligible RFA." };
+  if (s.phase !== "freeagency") return { ok: false, message: "Offer sheets can only be signed during free agency." };
+  const owner = s.teams.find((t) => t.id === r.teamId)!;
+  const p = allTeamPlayers(owner).find((x) => x.id === playerId)!;
+  const comp = offerSheetComp(salary, capFor(contractYear(s)).ceiling);
+  if (!hasCompPicks(s, me, comp)) return { ok: false, message: `You don't own the picks this costs (${compText(comp)}).` };
+  if (salary > capRoom(s, me)) return { ok: false, message: "Not enough cap space." };
+  if (activeCount(s, me) >= MAX_ACTIVE) return { ok: false, message: "Your active roster is full." };
+  const ask = resignAsk(s, p);
+  const res = respond(s, me.id, p, { salary: ask.salary * 1.05, years: ask.years }, salary, years, 7);
+  if (!res.ok) return res;
+  const match = playerValue(p) >= 10 && capRoom(s, owner) >= salary && salary <= resignAsk(s, p).salary * 1.35;
+  resolveOfferSheet(s, { playerId, fromTeamId: me.id, teamId: owner.id, salary, years, comp }, match);
+  return { ok: !match, message: match ? `${owner.abbrev} matched your offer sheet; ${p.name} stays.` : `${owner.abbrev} declined to match. ${p.name} is yours; they get ${compText(comp)}.` };
+}
+
+/** Qualified RFAs still unsigned at the end of free agency take their qualifying offer, or win an arbitration award. */
+function settleRfas(s: Season) {
+  for (const sheet of [...(s.offerSheets ?? [])]) {
+    const owner = s.teams.find((t) => t.id === sheet.teamId)!;
+    resolveOfferSheet(s, sheet, capRoom(s, owner) >= sheet.salary);
+  }
+  for (const [id, r] of Object.entries(s.rfa ?? {})) {
+    const t = s.teams.find((x) => x.id === r.teamId)!;
+    const p = allTeamPlayers(t).find((x) => x.id === id);
+    if (!p || (p.contract && p.contract.years > 0)) continue;
+    if (!r.qualified) { releaseToFA(s, t, p, false); continue; }
+    const ask = resignAsk(s, p).salary;
+    if (arbitrationEligible(s, p) && ask > r.qo) {
+      const award = Math.round(((ask + r.qo) / 2) * 20) / 20;
+      p.contract = { salary: award, years: 1 };
+      if (t.id === s.userTeamId || award >= 4) addNews(s, `Arbitration: ${p.name} (${t.abbrev}) awarded $${award.toFixed(2)}M for 1 year`, "signing", t.id);
+    } else {
+      p.contract = { salary: r.qo, years: 1 };
+      if (t.id === s.userTeamId) addNews(s, `${p.name} accepts his qualifying offer from ${t.abbrev} ($${r.qo.toFixed(2)}M, 1 year)`, "signing", t.id);
+    }
+  }
+  s.rfa = {};
 }
 
 function releaseToFA(s: Season, t: Team, p: Player, news = true) {
@@ -296,29 +441,65 @@ export function faAsk(s: Season, p: Player, teamId: string) {
   return { salary, years: askingYears(p) };
 }
 
-export function capRoom(s: Season, t: Team) {
+/**
+ * Spending limit right now: the cap plus any LTIR relief during the season; in the
+ * off-season teams may run up to 10% over, but must be compliant by opening night.
+ */
+export function spendingLimit(s: Season, t: Team) {
   const inSeason = s.phase === "regular" || s.phase === "playoffs";
-  return capFor(contractYear(s)).ceiling - (inSeason ? payroll(t) : nextPayroll(t));
+  const c = capFor(contractYear(s)).ceiling;
+  return inSeason ? c + ltirRelief(s, t.id) : c * 1.1;
 }
 
-/** Offer a contract. Returns null when he signs, or the reason he didn't. */
-export function offerContract(s: Season, teamId: string, playerId: string, salary: number, years: number): string | null {
+export function capRoom(s: Season, t: Team) {
+  const inSeason = s.phase === "regular" || s.phase === "playoffs";
+  return spendingLimit(s, t) - (inSeason ? payroll(t) : nextPayroll(t));
+}
+
+/** Total LTIR relief a team is using. */
+export function ltirRelief(s: Season, teamId: string) {
+  return Object.values(s.ltir ?? {}).filter((x) => x.teamId === teamId).reduce((a, x) => a + x.relief, 0);
+}
+
+export interface NegotiationResult { ok: boolean; message: string; counter?: { salary: number; years: number }; walked?: boolean }
+
+/**
+ * A player's answer to an offer. He has a preferred term; each year away from it raises
+ * his price ~2.5%. Within 3% of his number he signs; otherwise he counters. Three
+ * lowball offers (under 85% of his number) and he stops talking to you until next phase.
+ */
+export function respond(s: Season, teamId: string, p: Player, ask: { salary: number; years: number }, salary: number, years: number, maxYears: number): NegotiationResult {
+  s.talks ??= {};
+  const key = `${teamId}:${p.id}:${s.phase}`;
+  const strikes = s.talks[key] ?? 0;
+  if (strikes >= 3) return { ok: false, walked: true, message: `${p.name} has stopped negotiating with you for now.` };
+  if (years < 1 || years > maxYears) return { ok: false, message: `Contracts here run 1 to ${maxYears} years.` };
+  if (p.age >= 33 && years > 2 && ask.years <= 2) return { ok: false, message: `${p.name} is ${p.age}: teams won't go past 2 years, and neither will you.` };
+  const { min, max } = capFor(contractYear(s));
+  const need = Math.min(max, Math.max(min, Math.round(ask.salary * (1 + 0.025 * Math.abs(years - ask.years)) * 20) / 20));
+  if (salary >= need * 0.97) return { ok: true, message: "" };
+  if (salary < need * 0.85) s.talks[key] = strikes + 1;
+  if ((s.talks[key] ?? 0) >= 3) return { ok: false, walked: true, message: `${p.name} is insulted and stops negotiating with you for now.` };
+  return { ok: false, counter: { salary: need, years }, message: `${p.name} counters: $${need.toFixed(2)}M × ${years} year${years > 1 ? "s" : ""}.` };
+}
+
+/** Offer a free agent a contract. */
+export function offerContract(s: Season, teamId: string, playerId: string, salary: number, years: number): NegotiationResult {
   const t = s.teams.find((x) => x.id === teamId)!;
   const p = s.freeAgents.find((x) => x.id === playerId);
-  if (!p) return "He's no longer available.";
-  if (activeCount(s, t) >= MAX_ACTIVE) return `Your active roster is full (${MAX_ACTIVE} healthy players). Send someone to the minors first.`;
-  if (salary > capRoom(s, t)) return `Not enough cap space ($${capRoom(s, t).toFixed(2)}M available).`;
-  const ask = faAsk(s, p, teamId);
-  if (salary < ask.salary) return `${p.name} wants at least $${ask.salary.toFixed(2)}M.`;
-  if (years < 1 || years > 7) return "Free-agent contracts run 1 to 7 years.";
-  if (p.age >= 33 && years > 2) return `${p.name} is ${p.age}; he'll only take 1–2 years.`;
-  sign(s, t, p, salary, years);
-  return null;
+  if (!p) return { ok: false, message: "He's no longer available." };
+  if (activeCount(s, t) >= MAX_ACTIVE) return { ok: false, message: `Your active roster is full (${MAX_ACTIVE} healthy players). Send someone to the minors first.` };
+  if (contractCount(t) >= CONTRACT_LIMIT) return { ok: false, message: `You're at the ${CONTRACT_LIMIT}-contract limit.` };
+  if (salary > capRoom(s, t)) return { ok: false, message: `Not enough cap space ($${capRoom(s, t).toFixed(2)}M available${s.phase === "regular" || s.phase === "playoffs" ? "" : ", including the 10% off-season allowance"}).` };
+  const r = respond(s, teamId, p, faAsk(s, p, teamId), salary, years, 7);
+  if (r.ok) { sign(s, t, p, salary, years); r.message = `${p.name} signs: ${years} yr at $${salary.toFixed(2)}M.`; }
+  return r;
 }
 
 function sign(s: Season, t: Team, p: Player, salary: number, years: number) {
   s.freeAgents = s.freeAgents.filter((x) => x.id !== p.id);
   p.contract = { salary, years };
+  if (p.signedYear === undefined) { p.signedAge = p.age; p.signedYear = contractYear(s); }
   t.players.push(p);
   if (overall(p) >= 58 || t.id === s.userTeamId) addNews(s, `${t.abbrev} sign ${p.name} (${p.position}, ${years} yr, $${salary.toFixed(2)}M)`, "signing", t.id);
 }
@@ -350,7 +531,7 @@ export function aiRosterMoves(s: Season, autoUser = false) {
       const same = t.players.filter((p) => group(p) === group(r));
       const worst = same.reduce((w, p) => (overall(p) < overall(w) ? p : w), same[0]!);
       if (r.age >= 20 && worst && overall(r) >= overall(worst) + 3) {
-        r.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true };
+        r.contract ??= { salary: capFor(contractYear(s)).elc, years: elcYears(r.age), elc: true };
         t.reserves!.splice(t.reserves!.indexOf(r), 1);
         t.players.push(r);
         if (t.players.length > MAX_ACTIVE || same.length >= NEED[group(r)]! + 1) {
@@ -392,7 +573,7 @@ export function ensureDressable(s: Season, t: Team) {
   for (const g of ["G", "D", "F"] as const) {
     while (t.players.filter((p) => group(p) === g).length < MIN[g]!) {
       const farm = (t.reserves ?? []).filter((p) => group(p) === g).sort((a, b) => overall(b) - overall(a))[0];
-      if (farm) { t.reserves!.splice(t.reserves!.indexOf(farm), 1); farm.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true }; t.players.push(farm); continue; }
+      if (farm) { t.reserves!.splice(t.reserves!.indexOf(farm), 1); farm.contract ??= { salary: capFor(contractYear(s)).elc, years: elcYears(farm.age), elc: true }; t.players.push(farm); continue; }
       const p = makePlayer(rng, g === "G" ? "G" : g === "D" ? "D" : rng.pick(["C", "LW", "RW"] as Position[]), 40, newId(s, "x"), rng.int(23, 30));
       p.contract = { salary: capFor(contractYear(s)).min, years: 1 };
       t.players.push(p);
@@ -402,6 +583,7 @@ export function ensureDressable(s: Season, t: Team) {
 }
 
 export function finishFreeAgency(s: Season, autoUser = false) {
+  settleRfas(s);
   aiRosterMoves(s, autoUser);
   for (const t of s.teams) ensureDressable(s, t);
   // the free-agent pool keeps the best 150
@@ -432,6 +614,7 @@ function trainingCamp(s: Season) {
   for (const p of s.freeAgents) { developPlayer(p, rng); p.age++; }
   for (const p of s.draft?.prospects ?? []) p.age++;
   recentre(s);
+  computeMarket(s);
   for (const c of changes) {
     const p = s.teams.find((t) => t.id === c.teamId)!;
     const q = allTeamPlayers(p).find((x) => x.id === c.playerId);
@@ -491,6 +674,9 @@ function enforceCap(s: Season, t: Team) {
 
 export function startNewSeason(s: Season) {
   if (s.phase !== "preseason") throw new Error("Finish the off-season first");
+  const me = s.teams.find((t) => t.id === s.userTeamId)!;
+  const over = nextPayroll(me) - capFor(s.year + 1).ceiling;
+  if (over > 0.001) throw new Error(`You're $${over.toFixed(2)}M over next season's cap. The 10% off-season allowance ends on opening night: trade, send down or buy out players first.`);
   s.year++;
   s.schedule = buildSchedule(s.teams, rngFor(s, 5), `${s.year}-`);
   s.dayCount = Math.max(...s.schedule.map((g) => g.day)) + 1;
@@ -517,6 +703,7 @@ export function startNewSeason(s: Season) {
     t.lineup = auto ? autoLineup(t.players) : repairLineup(t.lineup, t.players, new Set());
     t.tonight = undefined;
   }
+  computeMarket(s);
 }
 
 // ---------------------------------------------------------------- user moves
@@ -529,9 +716,11 @@ export function moveRoster(s: Season, playerId: string, toActive: boolean): stri
     const p = t.reserves.find((x) => x.id === playerId);
     if (!p) return "Not in the minors.";
     if (activeCount(s, t) >= MAX_ACTIVE) return `Active roster is full (${MAX_ACTIVE} healthy players).`;
-    const salary = p.contract?.salary ?? 0.95;
-    if (salary > capFor(contractYear(s)).ceiling - (s.phase === "regular" || s.phase === "playoffs" ? payroll(t) : nextPayroll(t))) return "Not enough cap space to call him up.";
-    p.contract ??= { salary: capFor(contractYear(s)).elc, years: 3, elc: true };
+    const salary = p.contract?.salary ?? capFor(contractYear(s)).elc;
+    if (salary > capRoom(s, t)) return "Not enough cap space to call him up.";
+    if (!p.contract && contractCount(t) >= CONTRACT_LIMIT) return `Signing him would exceed the ${CONTRACT_LIMIT}-contract limit.`;
+    if (!p.contract) { p.signedAge = p.age; p.signedYear = contractYear(s); }
+    p.contract ??= { salary: capFor(contractYear(s)).elc, years: elcYears(p.age), elc: true };
     t.reserves.splice(t.reserves.indexOf(p), 1);
     t.players.push(p);
     addNews(s, `${t.abbrev} call up ${p.name}`, "signing", t.id);
@@ -541,10 +730,40 @@ export function moveRoster(s: Season, playerId: string, toActive: boolean): stri
     const g = group(p);
     if (t.players.filter((x) => group(x) === g).length <= (g === "F" ? 12 : g === "D" ? 6 : 2)) return "You'd be left without enough players at that position.";
     t.players.splice(t.players.indexOf(p), 1);
-    t.reserves.push(p);
-    // keep custom lines valid
     t.lineup = repairLineup(t.lineup, t.players, new Set(Object.keys(s.injuries)));
+    const gpNow = Object.values(s.results).filter((g) => g.home.skaters[p.id] || g.away.skaters[p.id] || (g.home.goalies[p.id]?.toi ?? 0) > 0 || (g.away.goalies[p.id]?.toi ?? 0) > 0).length;
+    if (!waiverExempt(s, p, gpNow)) {
+      const claimer = waiverClaim(s, t, p);
+      if (claimer) {
+        claimer.players.push(p);
+        addNews(s, `${claimer.abbrev} claim ${p.name} off waivers from ${t.abbrev}`, "signing", t.id);
+        tryActivateLtir(s);
+        return `${p.name} wasn't waiver-exempt and was claimed by ${claimer.name}.`;
+      }
+      t.reserves.push(p);
+      addNews(s, `${p.name} clears waivers and is assigned to ${t.abbrev}'s minor-league team`, "signing", t.id);
+      tryActivateLtir(s);
+      return `${p.name} cleared waivers and was sent down.`;
+    }
+    t.reserves.push(p);
     addNews(s, `${t.abbrev} send ${p.name} to the minors`, "signing", t.id);
+  }
+  tryActivateLtir(s);
+  return null;
+}
+
+/**
+ * Waivers: teams pick in reverse order of the standings; a team claims if he'd be one of
+ * its better players at the position and it has the cap room, roster spot and contract slot.
+ */
+export function waiverClaim(s: Season, from: Team, p: Player): Team | null {
+  const table = standings(s);
+  const order = [...table].reverse().map((r) => r.team).filter((t) => t.id !== from.id && t.id !== s.userTeamId);
+  const rng = rngFor(s, 11 + s.currentDay);
+  for (const t of order) {
+    const same = t.players.filter((x) => group(x) === group(p)).map(overall).sort((a, b) => a - b);
+    const better = overall(p) >= (same[Math.floor(same.length / 3)] ?? 0);
+    if (better && capRoom(s, t) >= (p.contract?.salary ?? 0) && activeCount(s, t) < MAX_ACTIVE && contractCount(t) < CONTRACT_LIMIT && rng.chance(0.7)) return t;
   }
   return null;
 }
@@ -559,7 +778,9 @@ export function releasePlayer(s: Season, playerId: string): string | null {
     if (t.players.filter((x) => group(x) === g).length <= (g === "F" ? 12 : g === "D" ? 6 : 2)) return "You'd be left without enough players at that position.";
   }
   if (p.contract && p.contract.years > 0 && t.players.includes(p)) {
-    (t.deadCap ??= []).push({ playerName: p.name, amount: Math.round((p.contract.salary / 3) * 100) / 100, years: p.contract.years * 2 });
+    // CBA buyout: under 26 he's paid 1/3 of what's left, 26+ 2/3, spread over twice the term
+    const share = p.age < 26 ? 1 / 6 : 1 / 3;
+    (t.deadCap ??= []).push({ playerName: p.name, amount: Math.round(p.contract.salary * share * 100) / 100, years: p.contract.years * 2 });
   }
   releaseToFA(s, t, p);
   t.lineup = repairLineup(t.lineup, t.players, new Set(Object.keys(s.injuries)));

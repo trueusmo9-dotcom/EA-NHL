@@ -3,7 +3,7 @@
 // Usage: npm run sim:career -- [seasons=5] [seed=42]
 
 import {
-  newSeason, simDay, startOffseason, simDraft, finishDraft, finishResigning, finishFreeAgency, startNewSeason,
+  newSeason, simDay, offseasonTrading, startOffseason, simDraft, finishDraft, finishResigning, finishFreeAgency, startNewSeason,
   overall, payroll, capFor, GAME_RECORDS, type Season,
 } from "../engine/index.js";
 
@@ -27,8 +27,10 @@ for (let i = 0; i < seasons; i++) {
   const aw = (s.awards ?? []).map((a) => `${a.award.replace(" Trophy", "")}: ${a.name} (${a.value})`).join(" | ");
   console.log(`\n${s.year} champion: ${champ.name}\n  ${aw}`);
   startOffseason(s);
+  offseasonTrading(s, 1);
   simDraft(s, true);
   finishDraft(s);
+  offseasonTrading(s, 2);
   finishResigning(s, true);
   finishFreeAgency(s, true);
   const camp = s.camp ?? [];

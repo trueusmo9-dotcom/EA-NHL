@@ -16,7 +16,7 @@ export const TUNING = {
   baseAttemptRate: 0.064,
   /** How strongly (attack - opposing defence) moves the attempt rate. */
   attackVsDefenceWeight: 0.6,
-  homeIceAttemptBonus: 1.08,
+  homeIceAttemptBonus: 1.10,
 
   // ---- attempt outcomes (before shooter accuracy adjustments) ----
   blockChance: 0.275,        // scaled by opposing defence
@@ -65,6 +65,13 @@ export const TUNING = {
   coachAttack: 0.05,
   coachDefence: 0.04,
   goalieCoachEffect: 0.04,
+
+  // ---- tactics: multipliers [own attempts, opponent attempts] etc. ----
+  style: { defensive: [0.91, 0.93], balanced: [1, 1], offensive: [1.07, 1.07] },
+  forecheck: { passive: { att: 0.94, opp: 0.98, takeaway: 0.8, rushAgainst: 0.99, pen: 0.93, fatigue: 0.92 }, normal: { att: 1, opp: 1, takeaway: 1, rushAgainst: 1, pen: 1, fatigue: 1 }, aggressive: { att: 1.05, opp: 1.02, takeaway: 1.3, rushAgainst: 1.06, pen: 1.1, fatigue: 1.12 } },
+  physicality: { low: { hits: 0.6, pen: 0.88, giveawayFor: 0.95, oppAtt: 1.02 }, normal: { hits: 1, pen: 1, giveawayFor: 1, oppAtt: 1 }, high: { hits: 1.45, pen: 1.15, giveawayFor: 1.08, oppAtt: 0.98 } },
+  /** Chance the away team wins a line-matching change on the fly. */
+  awayMatchChance: 0.35,
 
   // ---- deployment & fatigue ----
   forwardShiftSeconds: 45,

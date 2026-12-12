@@ -50,6 +50,12 @@ interface TeamState {
   /** Staff quality, -1..1 (0 = average). */
   coach: number;
   goalieCoach: number;
+  style: [number, number];
+  fc: { att: number; opp: number; takeaway: number; rushAgainst: number; pen: number; fatigue: number };
+  phys: { hits: number; pen: number; giveawayFor: number; oppAtt: number };
+  matchLines: boolean;
+  matchLine: number;
+  home: boolean;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -71,6 +77,7 @@ export class GameSim {
     this.playoff = opts.playoff ?? false;
     this.home = this.initTeam(home);
     this.away = this.initTeam(away);
+    this.home.home = true;
   }
 
   // ------------------------------------------------------------------ setup
@@ -115,6 +122,12 @@ export class GameSim {
       stTime: 0,
       lastStrength: "EV",
       coach: ((team.staff?.coach.rating ?? 50) - 50) / 50,
+      style: [...T.style[team.settings?.style ?? "balanced"]] as [number, number],
+      fc: T.forecheck[team.settings?.forecheck ?? "normal"],
+      phys: T.physicality[team.settings?.physicality ?? "normal"],
+      matchLines: team.settings?.matchLines ?? true,
+      matchLine: team.settings?.matchLine ?? 2,
+      home: false,
       goalieCoach: ((team.staff?.goalie.rating ?? 50) - 50) / 50,
       fShare: T.deployments[team.settings?.deployment ?? "standard"].f,
       dShare: T.deployments[team.settings?.deployment ?? "standard"].d,
@@ -216,7 +229,7 @@ export class GameSim {
         const end = ts.players.get(id)!.skater!.endurance;
         if (on.has(id)) {
           ts.box.skaters[id]!.toi += dt;
-          ts.energy.set(id, Math.max(0, e - T.fatiguePerSecond * dt * (1.5 - end / 100)));
+          ts.energy.set(id, Math.max(0, e - T.fatiguePerSecond * dt * (1.5 - end / 100) * ts.fc.fatigue));
         } else {
           ts.energy.set(id, Math.min(100, e + T.recoveryPerSecond * dt * (0.5 + end / 100)));
         }
@@ -266,6 +279,9 @@ export class GameSim {
     if (strength === "EV") {
       if (ts.fShift >= T.forwardShiftSeconds) {
         ts.line = this.nextUnit(ts.lineTime, ts.fShare, ts.line);
+        // line matching: send the checking line out against their top line (home has last change)
+        if (ts.matchLines && opp.line === 0 && ts.matchLine !== ts.line && ts.matchLine !== 0
+            && (ts.home || this.rng.chance(T.awayMatchChance))) ts.line = ts.matchLine;
         ts.fShift = this.rng.int(-10, 5);
       }
       if (ts.dShift >= T.defenceShiftSeconds) {
@@ -332,7 +348,7 @@ export class GameSim {
   private maybePenalty(ts: TeamState, opp: TeamState) {
     if (!ts.onIce.length) return;
     const disc = this.avg(ts, (r) => r.discipline);
-    const rate = T.basePenaltyRate * Math.exp(-0.8 * rel(disc));
+    const rate = T.basePenaltyRate * Math.exp(-0.8 * rel(disc)) * ts.fc.pen * ts.phys.pen;
     if (!this.rng.chance(rate)) return;
 
     const offender = this.rng.weighted(ts.onIce, ts.onIce.map((id) => 110 - ts.players.get(id)!.skater!.discipline));
@@ -360,7 +376,8 @@ export class GameSim {
     const attack = this.avg(att, offenceRating, true);
     const defence = this.avg(def, defenceRating, true);
     let rate = T.baseAttemptRate * Math.exp(T.attackVsDefenceWeight * (attack - defence) / 50
-      + T.coachAttack * att.coach - T.coachDefence * def.coach);
+      + T.coachAttack * att.coach - T.coachDefence * def.coach)
+      * att.style[0] * def.style[1] * att.fc.att * def.fc.opp * def.phys.oppAtt;
 
     const ratio = this.skaterCount(att, def, overtime) / this.skaterCount(def, att, overtime);
     rate *= Math.pow(ratio, T.manpowerAttemptExp);
@@ -439,6 +456,7 @@ export class GameSim {
         T.shooterWeight * rel(shoot) + T.passerWeight * rel(bestPass) - T.defenceWeight * rel(oppDef),
       ) * Math.pow(def.goalieIn && att.goalieIn ? ratio : 1, T.manpowerQualityExp)
         * (isRebound ? T.reboundQuality : 1);
+      xg *= def.fc.rushAgainst; // aggressive forechecks give up more odd-man rushes
       xg = clamp(xg, 0.005, 0.6);
       pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending) - T.goalieCoachEffect * def.goalieCoach), 0.005, 0.6);
     }
@@ -487,16 +505,16 @@ export class GameSim {
     if (!ts.onIce.length) return;
     const pick = (f: (r: NonNullable<Player["skater"]>) => number) =>
       this.rng.weighted(ts.onIce, ts.onIce.map((id) => Math.max(1, f(ts.players.get(id)!.skater!))));
-    if (this.rng.chance(T.hitRate * Math.exp(0.8 * rel(this.avg(ts, (r) => r.physical))))) {
+    if (this.rng.chance(T.hitRate * ts.phys.hits * Math.exp(0.8 * rel(this.avg(ts, (r) => r.physical))))) {
       const id = pick((r) => r.physical ** 2);
       ts.box.skaters[id]!.hits++; ts.box.hits++;
     }
-    if (this.rng.chance(T.takeawayRate * Math.exp(0.6 * rel(this.avg(ts, (r) => (r.defense + r.skating) / 2))))) {
+    if (this.rng.chance(T.takeawayRate * ts.fc.takeaway * Math.exp(0.6 * rel(this.avg(ts, (r) => (r.defense + r.skating) / 2))))) {
       const id = pick((r) => ((r.defense + r.skating) / 2) ** 2);
       ts.box.skaters[id]!.takeaways++; ts.box.takeaways++;
       ts.poss = 1; opp.poss = 0;
     }
-    if (this.rng.chance(T.giveawayRate * Math.exp(-0.6 * rel(this.avg(ts, (r) => r.passing))))) {
+    if (this.rng.chance(T.giveawayRate * opp.phys.giveawayFor * Math.exp(-0.6 * rel(this.avg(ts, (r) => r.passing))))) {
       const id = pick((r) => (110 - r.passing) ** 2);
       ts.box.skaters[id]!.giveaways++; ts.box.giveaways++;
       opp.poss = 1; ts.poss = 0;
