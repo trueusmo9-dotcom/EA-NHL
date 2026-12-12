@@ -367,3 +367,7 @@ button.big { font-size: 16px; padding: 10px 18px; }
 .stratcard.on { border-color: #2a4a8a; box-shadow: 0 0 0 1px #2a4a8a inset; }
 .stratcard p { margin: 4px 0; }
 .stratcard .tag { margin-left: 6px; }
+.tag.warnpos { background: #fde9c8; color: #8a4b00; }
+.irlist { display: flex; flex-direction: column; gap: 6px; }
+.irrow { display: grid; grid-template-columns: 2fr 1.4fr auto 1.6fr; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--line, #dde2ea); border-radius: 8px; background: #fff; font-size: 14px; }
+@media (max-width: 800px) { .irrow { grid-template-columns: 1fr; } }

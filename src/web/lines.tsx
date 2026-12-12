@@ -1,7 +1,7 @@
 // Line editor for the user's team: lines, pairs, goalies, PP/PK units and coaching settings.
 // Click a player then another slot (or bench player) to swap them; on desktop you can also drag.
 
-import { chemistryLabel, fitCount, fitLabel, lineChemistry, pairChemistry, PK_INFO, PP_INFO, specialTeamsMods, styleOf, STYLE_HELP } from "../engine/index.js";
+import { activateFromLtir, chemistryLabel, fitCount, ltirInfo, placeOnLtir, positionFit, fitLabel, lineChemistry, pairChemistry, PK_INFO, PP_INFO, specialTeamsMods, styleOf, STYLE_HELP } from "../engine/index.js";
 import { useEffect, useRef, useState } from "react";
 import {
   autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
@@ -50,7 +50,11 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
   // roster moves (trades, releases, off-season) can leave departed players in saved lines
   const onRoster = new Set(team.players.map((p) => p.id));
   const used = [...team.lineup.forwardLines.flat(), ...team.lineup.defencePairs.flat(), team.lineup.startingGoalie, team.lineup.backupGoalie];
-  if (used.some((id) => !onRoster.has(id))) team.lineup = repairLineup(team.lineup, team.players, new Set());
+  // injured players (and anyone on LTIR) go to injured reserve: out of the lines, best healthy extra in
+  const out = new Set([...Object.keys(season.injuries), ...Object.keys(season.ltir ?? {})]);
+  if (used.some((id) => !onRoster.has(id) || out.has(id))) {
+    try { team.lineup = repairLineup(team.lineup, team.players, out); } catch { /* not enough healthy players */ }
+  }
   const lu = team.lineup;
   // make sure second units exist so they can be edited
   lu.ppUnit2 ??= autoLineup(team.players, new Set(Object.keys(season.injuries))).ppUnit2;
@@ -177,7 +181,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
           <span className="pn">{p.name}</span>
           <span className="pm">
             <Rating v={overall(p)} /> {p.position}
-            {want && p.position !== want && <span className="tag">at {want}</span>}
+            {want && p.position !== want && <span className="tag warnpos" title="Playing out of position lowers his effective ratings">at {want} {Math.round((positionFit(p.position, want) - 1) * 100)}%</span>}
             {injured(p.id) && <span className="tag bad">INJ</span>}
             {p.skater && <span className="tag style" title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span>}
             {p.form && <span className={`tag form ${p.form.kind}`} title={p.form.why ? `Since ${p.form.why}` : undefined}>{p.form.kind === "hot" ? "HOT" : "COLD"}</span>}
@@ -201,8 +205,11 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
     </span>;
   };
 
-  const bench = team.players.filter((p) => !dressed.has(p.id) && p.id !== lu.startingGoalie && p.id !== lu.backupGoalie)
-    .sort((a, b) => Number(injured(a.id)) - Number(injured(b.id)) || overall(b) - overall(a));
+  const bench = team.players.filter((p) => !dressed.has(p.id) && p.id !== lu.startingGoalie && p.id !== lu.backupGoalie && !out.has(p.id))
+    .sort((a, b) => overall(b) - overall(a));
+  const ir = team.players.filter((p) => out.has(p.id)).sort((a, b) => (season.injuries[b.id]?.daysLeft ?? 0) - (season.injuries[a.id]?.daysLeft ?? 0));
+  const isUser = team.id === season.userTeamId;
+  const ltirAct = (fn: () => string | null, ok: string) => { const err = fn(); setMsg(err ?? ok); commit(); };
 
   return (
     <>
@@ -321,20 +328,43 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
       </section>
 
       <section className="card" style={{ marginTop: 20 }}>
-        <h3>Scratches &amp; injured</h3>
+        <h3>Scratches</h3>
         <div className="bench">
           {bench.map((p) => {
             const pick = { bench: p.id };
-            const inj = season.injuries[p.id];
             return (
-              <button key={p.id} className={`pc ${isSel(pick) ? "sel" : ""} ${inj ? "out" : ""}`} onClick={() => click(pick)} {...drag(pick)} disabled={!!inj}>
+              <button key={p.id} className={`pc ${isSel(pick) ? "sel" : ""}`} onClick={() => click(pick)} {...drag(pick)}>
                 <span className="pn">{p.name}</span>
                 <span className="pm"><Rating v={overall(p)} /> {p.position}{p.callup && <span className="tag">Call-up</span>}</span>
-                <span className="pr">{inj ? `${inj.kind}, out ${inj.daysLeft} days` : p.skater ? `SHT ${p.skater.shooting} · PAS ${p.skater.passing} · DEF ${p.skater.defense}` : `GTD ${p.goalie!.goaltending}`}</span>
+                <span className="pr">{p.skater ? `SHT ${p.skater.shooting} · PAS ${p.skater.passing} · DEF ${p.skater.defense}` : `GTD ${p.goalie!.goaltending}`}</span>
               </button>
             );
           })}
           {!bench.length && <p className="note">Nobody is scratched.</p>}
+        </div>
+
+        <h3 style={{ marginTop: 18 }}>Injured reserve</h3>
+        <p className="note">Injured players come out of your lines automatically and the best healthy extra fills in. When they heal they wait here on the bench until you put them back (or the coach does, with auto lines). Long injuries can go on LTIR for cap relief; that's your call, and a player on LTIR can't play until you activate him, which needs the cap space for his contract.</p>
+        <div className="irlist">
+          {ir.map((p) => {
+            const inj = season.injuries[p.id];
+            const lt = season.ltir?.[p.id];
+            const info = isUser && !lt ? ltirInfo(season, p.id) : null;
+            return (
+              <div key={p.id} className="irrow">
+                <span><b>{p.name}</b> <span className="note">{p.position} · OVR {overall(p)} · ${p.contract?.salary.toFixed(2) ?? "0.00"}M</span></span>
+                <span>{inj ? `${inj.kind}, out about ${inj.daysLeft} days` : "Healthy"}</span>
+                <span>{lt ? <span className="tag bad">LTIR{lt.relief > 0 ? ` · $${lt.relief.toFixed(2)}M relief` : ""}</span> : <span className="tag">IR</span>}</span>
+                <span>
+                  {isUser && !lt && info?.ok && <button onClick={() => ltirAct(() => placeOnLtir(season, p.id), `${p.name} is on LTIR.`)}>Place on LTIR{info.relief > 0 ? ` ($${info.relief.toFixed(2)}M relief)` : ""}</button>}
+                  {isUser && !lt && info && !info.ok && inj && <span className="note">{info.why}</span>}
+                  {isUser && lt && !inj && <button className="go" onClick={() => ltirAct(() => activateFromLtir(season, p.id), `${p.name} is activated and on your bench.`)}>Activate from LTIR</button>}
+                  {isUser && lt && inj && <span className="note">Can be activated once he's healthy.</span>}
+                </span>
+              </div>
+            );
+          })}
+          {!ir.length && <p className="note">Nobody is injured.</p>}
         </div>
       </section>
     </>

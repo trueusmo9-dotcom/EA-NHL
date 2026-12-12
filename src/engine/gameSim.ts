@@ -14,7 +14,7 @@ import { specialTeamsMods, type PKMods, type PPMods } from "./specialTeams.js";
 
 /** Defencemen's weight when assists are handed out (forwards 1). */
 const D_ASSIST = 0.62;
-import { lineupChemistry } from "./styles.js";
+import { lineupChemistry, positionFit } from "./styles.js";
 import { tendOf, tmul } from "./tendencies.js";
 import type { Tendencies } from "./types.js";
 import { Rng } from "./rng.js";
@@ -70,6 +70,8 @@ interface TeamState {
   chemNow?: Map<string, number>;
   /** Power-play and penalty-kill strategy effects for this game. */
   st: { pp: PPMods; pk: PKMods };
+  /** Out-of-position penalty per skater for his line slot. */
+  posFit: Map<string, number>;
   chemFor?: string[];
 }
 
@@ -127,6 +129,10 @@ export class GameSim {
       energy: new Map(dressed.map((id) => [id, 100])),
       chem: lineupChemistry(lu, (id) => players.get(id)),
       st: specialTeamsMods(lu, (id) => players.get(id), team.settings?.pp, team.settings?.pk),
+      posFit: new Map([
+        ...lu.forwardLines.flatMap((l) => l.map((id, j) => [id, positionFit(players.get(id)!.position, ["LW", "C", "RW"][j]!)] as [string, number])),
+        ...lu.defencePairs.flatMap((pr) => pr.map((id) => [id, positionFit(players.get(id)!.position, "D")] as [string, number])),
+      ]),
       penalties: [],
       line: 0, pair: 0, fShift: 0, dShift: 0,
       lineTime: lu.forwardLines.map(() => 0),
@@ -287,7 +293,7 @@ export class GameSim {
         if (c && c.mult !== 1 && c.mates.every((m) => ts.onIce.includes(m))) ts.chemNow.set(x, c.mult);
       }
     }
-    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * (ts.chemNow!.get(id) ?? 1) * formMult(ts.players.get(id)!);
+    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * (ts.chemNow!.get(id) ?? 1) * formMult(ts.players.get(id)!) * (ts.posFit.get(id) ?? 1);
   }
 
   private updateDeployment(ts: TeamState, opp: TeamState, dt: number, overtime: boolean) {

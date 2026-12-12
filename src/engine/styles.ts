@@ -127,3 +127,12 @@ export function lineupChemistry(lu: Lineup, get: (id: string) => Player | undefi
   }
   return out;
 }
+
+/** Effective-rating multiplier for playing out of position (slot: "LW" | "C" | "RW" | "D"). */
+export function positionFit(natural: string, slot: string): number {
+  if (natural === slot || natural === "G") return 1;
+  const isD = (x: string) => x === "D";
+  if (isD(natural) !== isD(slot)) return 0.9;              // forward on defence, or a defenceman up front
+  if (natural === "C" || slot === "C") return natural === "C" ? 0.97 : 0.95;   // centre to wing is easier than wing to centre
+  return 0.985;                                             // wrong wing
+}

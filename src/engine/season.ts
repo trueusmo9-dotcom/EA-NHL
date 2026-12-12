@@ -360,6 +360,7 @@ function updateLtir(s: Season) {
   for (const inj of Object.values(s.injuries)) {
     if (s.ltir[inj.playerId] || inj.daysLeft < 24) continue;
     const t = s.teams.find((x) => x.id === inj.teamId)!;
+    if (t.id === s.userTeamId) continue;   // the user places his own players on LTIR
     const p = t.players.find((x) => x.id === inj.playerId);
     if (!p?.contract) continue;
     const full = inj.daysLeft >= daysLeft + 30;
@@ -381,6 +382,7 @@ export function tryActivateLtir(s: Season) {
     if (s.injuries[id]) continue;
     const t = s.teams.find((tt) => tt.id === x.teamId);
     if (!t || !t.players.some((p) => p.id === id)) { delete s.ltir[id]; continue; }
+    if (t.id === s.userTeamId) { x.healed = true; continue; }   // the user activates his own players
     const others = Object.entries(s.ltir).filter(([k, v]) => k !== id && v.teamId === t.id).reduce((a, [, v]) => a + v.relief, 0);
     if (t.id !== s.userTeamId) makeCapRoom(s, t, ceiling + others);
     if (payroll(t) <= ceiling + others + 0.001) {
@@ -388,6 +390,52 @@ export function tryActivateLtir(s: Season) {
       if (t.id === s.userTeamId) addNews(s, `${t.players.find((p) => p.id === id)!.name} is activated off LTIR`, "injury", t.id);
     } else x.healed = true;
   }
+}
+
+/** Whether a player can go on LTIR now, and the cap relief it would give. */
+export function ltirInfo(s: Season, playerId: string): { ok: boolean; why?: string; relief: number; full: boolean } {
+  const inj = s.injuries[playerId];
+  const t = s.teams.find((x) => x.players.some((p) => p.id === playerId));
+  const p = t?.players.find((x) => x.id === playerId);
+  if (!t || !p) return { ok: false, why: "Not on an active roster.", relief: 0, full: false };
+  if (s.ltir?.[playerId]) return { ok: false, why: "Already on LTIR.", relief: s.ltir[playerId]!.relief, full: s.ltir[playerId]!.full };
+  if (s.phase !== "regular") return { ok: false, why: "LTIR is used during the regular season.", relief: 0, full: false };
+  if (!inj) return { ok: false, why: "Only injured players can go on LTIR.", relief: 0, full: false };
+  if (!p.contract) return { ok: false, why: "He has no contract.", relief: 0, full: false };
+  const daysLeft = s.dayCount - s.currentDay;
+  if (daysLeft < 24) return { ok: false, why: "LTIR can't be used in the last 24 days of the season.", relief: 0, full: false };
+  if (inj.daysLeft < 24) return { ok: false, why: `He's expected back in ${inj.daysLeft} days; LTIR needs 24+ days (and 10+ games).`, relief: 0, full: false };
+  const full = inj.daysLeft >= daysLeft + 30;
+  const hit = full ? p.contract.salary : Math.min(p.contract.salary, leagueAverageSalary(s));
+  const ceiling = capFor(s.year).ceiling;
+  const relief0 = Object.values(s.ltir ?? {}).filter((x) => x.teamId === t.id).reduce((a, x) => a + x.relief, 0);
+  const space = Math.max(0, ceiling + relief0 - payroll(t));
+  return { ok: true, relief: Math.round(Math.max(0, hit - space) * 100) / 100, full };
+}
+
+/** The user puts an injured player on LTIR. */
+export function placeOnLtir(s: Season, playerId: string): string | null {
+  const info = ltirInfo(s, playerId);
+  if (!info.ok) return info.why ?? "Not eligible.";
+  const t = s.teams.find((x) => x.players.some((p) => p.id === playerId))!;
+  (s.ltir ??= {})[playerId] = { teamId: t.id, relief: info.relief, full: info.full };
+  addNews(s, `${t.abbrev} place ${t.players.find((p) => p.id === playerId)!.name} on LTIR (${info.relief > 0 ? `$${info.relief.toFixed(2)}M of cap relief` : "no relief needed right now"})`, "injury", t.id);
+  return null;
+}
+
+/** The user brings a healthy player back from LTIR (the team must be cap compliant without his relief). */
+export function activateFromLtir(s: Season, playerId: string): string | null {
+  const x = s.ltir?.[playerId];
+  if (!x) return "He isn't on LTIR.";
+  if (s.injuries[playerId]) return "He's still injured.";
+  const t = s.teams.find((tt) => tt.id === x.teamId)!;
+  const ceiling = capFor(s.year).ceiling;
+  const others = Object.entries(s.ltir!).filter(([k, v]) => k !== playerId && v.teamId === t.id).reduce((a, [, v]) => a + v.relief, 0);
+  const over = payroll(t) - (ceiling + others);
+  if (over > 0.001) return `You need to clear $${over.toFixed(2)}M of cap space first (send someone down, waive or trade).`;
+  delete s.ltir![playerId];
+  addNews(s, `${t.players.find((p) => p.id === playerId)!.name} is activated off LTIR`, "injury", t.id);
+  return null;
 }
 
 /** AI cap compliance: send waiver-exempt players down first, then waive the least valuable salary. */
@@ -439,9 +487,10 @@ function prepareTeam(season: Season, team: Team, day: number, playoff: boolean, 
   ensureHealthyRoster(season, team, rng);
   const out = injuredSet(season);
   const auto = team.settings?.autoLines ?? true;
-  // the GM's own lines are kept (and stay saved); only tonight's copy gets injury fill-ins
-  if (auto) team.lineup = autoLineup(team.players, out);
-  const lu = auto ? team.lineup : repairLineup(team.lineup, team.players, out);
+  // injured players come out of the lines (onto injured reserve) and the best healthy extra takes
+  // the slot; when they heal they wait on the bench until the GM (or the auto coach) uses them
+  team.lineup = auto ? autoLineup(team.players, out) : repairLineup(team.lineup, team.players, out);
+  const lu = team.lineup;
   // starter rests on the second night of a back-to-back, plus the occasional rest day
   const playedYesterday = season.goalieLastDay[lu.startingGoalie] === day - 1;
   const rotate = (team.settings?.goalies ?? "rotate") === "rotate";
@@ -460,6 +509,11 @@ function rollInjuries(season: Season, team: Team, box: TeamBox, rng: Rng) {
     const r = rng.next();
     const days = r < 0.55 ? rng.int(2, 8) : r < 0.85 ? rng.int(10, 25) : r < 0.97 ? rng.int(30, 60) : rng.int(70, 120);
     season.injuries[id] = { playerId: id, teamId: team.id, kind: rng.pick(INJURY_KINDS), daysLeft: days, total: days };
+    if (team.id === season.userTeamId) {
+      const auto = team.settings?.autoLines ?? true;
+      try { team.lineup = auto ? autoLineup(team.players, injuredSet(season)) : repairLineup(team.lineup, team.players, injuredSet(season)); } catch { /* short-handed: fixed before the next game */ }
+      if (days >= 10) addNews(season, `${p.name} goes on injured reserve (${season.injuries[id]!.kind.toLowerCase()}, about ${days} days)${days >= 24 && p.contract ? ". He's eligible for LTIR if you need the cap space (Team > Lines)." : ""}`, "injury", team.id);
+    }
     if (days >= 30) addNews(season, `${team.abbrev}'s ${p.name} is out about ${Math.round(days / 7)} weeks (${season.injuries[id]!.kind.toLowerCase()})`, "injury", team.id);
   }
 }
@@ -501,7 +555,16 @@ export function simDay(season: Season): StoredGame[] {
   // heal injuries (one day passes)
   for (const [id, inj] of Object.entries(season.injuries)) {
     (season.irDays ??= {})[id] = (season.irDays[id] ?? 0) + 1;
-    if (--inj.daysLeft <= 0) delete season.injuries[id];
+    if (--inj.daysLeft <= 0) {
+      delete season.injuries[id];
+      if (inj.teamId === season.userTeamId && season.ltir?.[id]) {
+        const p = season.teams.find((t) => t.id === inj.teamId)?.players.find((x) => x.id === id);
+        if (p) addNews(season, `${p.name} is healthy. He stays on LTIR until you activate him (Team > Lines), which needs the cap space for his contract.`, "injury", inj.teamId);
+      } else if (inj.teamId === season.userTeamId) {
+        const p = season.teams.find((t) => t.id === inj.teamId)?.players.find((x) => x.id === id);
+        if (p) addNews(season, `${p.name} is healthy again${(season.teams.find((t) => t.id === inj.teamId)!.settings?.autoLines ?? true) ? "" : " and back on your bench: put him back in your lines when you're ready"}`, "injury", inj.teamId);
+      }
+    }
   }
   tryActivateLtir(season);
   dailyHooks.forEach((h) => h(season, rng));
