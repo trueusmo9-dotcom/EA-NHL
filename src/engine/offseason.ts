@@ -138,7 +138,18 @@ export function startOffseason(s: Season): SeasonArchive {
   s.talks = {};
   s.offerSheets = [];
   for (const t of s.teams) {
-    for (const p of allTeamPlayers(t)) if (p.contract) p.contract.years -= 1;
+    for (const p of allTeamPlayers(t)) {
+      if (!p.contract) continue;
+      p.contract.years -= 1;
+      // a signed extension takes over (clauses and bonuses belonged to the old deal)
+      if (p.contract.years <= 0 && p.contract.next) {
+        const n = p.contract.next;
+        p.contract = { salary: n.salary, years: n.years };
+        const cl = aiClause(s, p, n.years, s.teams.map((x) => x.id).filter((id) => id !== t.id), 3);
+        if (cl) p.contract.clause = cl;
+        if (t.id === s.userTeamId || n.salary >= 8) addNews(s, `${p.name}'s extension with ${t.abbrev} kicks in: ${n.years} yr at $${n.salary.toFixed(2)}M`, "signing", t.id);
+      }
+    }
     // expiring young players are restricted free agents: their team can qualify them
     for (const p of allTeamPlayers(t)) {
       if (p.contract && p.contract.years <= 0 && !isUFA(s, p)) {

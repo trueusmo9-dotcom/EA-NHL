@@ -20,6 +20,39 @@ A hockey management sim in the spirit of Football Manager / Hockey Legacy Manage
 
 Saves live in IndexedDB; box scores older than five seasons are compressed away (record games are kept), so storage levels off around 35 MB.
 
+## Real NHL data
+
+A new league starts from today's NHL: the 32 real teams and divisions, current rosters and
+prospects, real contracts (cap hit, term, signed extensions), and every NHL season since
+1917-18 in History, the record book and player career pages.
+
+**Ratings** come from each player's last three seasons (weighted 25 / 40 / 35%, the current
+season last) of MoneyPuck data: a quality index (game score, ice time, scoring rate, on-ice
+expected-goal share; goalies: goals saved above expected and workload) ranks players within
+forwards, defence and goalies, and that rank is mapped onto the fictional league's rating
+distribution so the engine stays calibrated. Individual ratings come from matching stats
+(goals/chances for shooting, primary assists and on-ice chances for passing, on-ice expected
+goals against relative to the team for defence, hits and weight for physical, faceoff %,
+penalties, ice time), then each rating is rescaled to the engine's spread. Players without
+NHL games are rated from age and draft slot. Potential: from draft slot for players 23 and
+under, otherwise from age.
+
+**Contracts**: cap hits and terms from highdanger.com/nhl-contracts. Movement clauses and
+bonuses aren't in that data, so the game's own rules assign them.
+
+**Refreshing the data** (needs network access to moneypuck.com, api.nhle.com,
+api-web.nhle.com and highdanger.com):
+
+```
+npm run import:fetch   # downloads to data/raw (about 15 minutes, mostly history)
+npm run import:build   # writes public/data/league.json.gz and history.json.gz
+npm run build
+```
+
+Sources: MoneyPuck.com (season stats, player list), the NHL's public stats and web APIs
+(rosters, prospects, draft details, all-time season totals), highdanger.com (contracts).
+For personal use.
+
 ## Quick start
 
 ```bash
@@ -96,4 +129,3 @@ Ratings run 1–99, with 50 = an average NHL regular.
 
 ## Known gaps / next steps
 
-- Importing real NHL history (record book) and real players

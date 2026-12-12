@@ -1,10 +1,11 @@
 // Simulate full seasons (regular season + playoffs) and compare league-wide
 // output against NHL averages. This is the calibration harness: tweak
 // tuning.ts, rerun, compare.
-// Usage: npm run sim:season -- [seasons=1] [firstSeed=42]
+// Usage: npm run sim:season -- [seasons=1] [firstSeed=42]     (REAL=1 for the real NHL league)
+import { readFileSync } from "node:fs";
 
 import {
-  newSeason, simDay, seasonDone, standings, playerStats, overall, ROUND_NAMES, type Season,
+  newSeason, newRealSeason, simDay, seasonDone, standings, playerStats, overall, ROUND_NAMES, type Season,
 } from "../engine/index.js";
 
 const seasons = Number(process.argv[2] ?? 1);
@@ -16,7 +17,10 @@ let fo = 0, hits = 0, blocks = 0, tk = 0, gv = 0, att = 0, xg = 0;
 let last!: Season;
 
 for (let s = 0; s < seasons; s++) {
-  const season = newSeason(firstSeed + s);
+  // REAL=1 uses the real NHL league from data/real/league.json
+  const season = process.env.REAL
+    ? newRealSeason(JSON.parse(readFileSync("data/real/league.json", "utf8")), { seasons: [], teams: {} }, undefined, undefined, firstSeed + s)
+    : newSeason(firstSeed + s);
   const injured = new Set<string>();
   while (!seasonDone(season)) {
     simDay(season);

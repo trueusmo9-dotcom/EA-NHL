@@ -61,15 +61,15 @@ export function SeasonPage({ ctx, year }: { ctx: Ctx; year: number }) {
     <>
       <p className="note"><a href="#history">← League history</a></p>
       <h2>{seasonLabel(year)} season</h2>
-      <div className="banner">{name(a.champion)} won the championship, beating {name(a.finalist)} in the final.</div>
+      <div className="banner">{a.champion === "h-none" ? `No Stanley Cup was awarded: the final against ${name(a.finalist)} was cancelled by the flu pandemic.` : <>{name(a.champion)} won the {a.real ? "Stanley Cup" : "championship"}, beating {name(a.finalist)} in the final.</>}</div>
       <div className="grid">
-        <div className="card">
+        {a.awards.length > 0 && <div className="card">
           <h3>Awards</h3>
           <table><tbody>{a.awards.map((w) => (
             <tr key={w.award}><td className="l"><b>{w.award}</b><br /><span className="note">{AWARD_INFO[w.award]}</span></td>
               <td className="l">{w.playerId ? <PLink id={w.playerId} name={w.name} /> : w.name}<br /><span className="note">{teams.get(w.teamId)?.abbrev} · {w.value}</span></td></tr>
           ))}</tbody></table>
-        </div>
+        </div>}
         <div className="card">
           <h3>Final standings</h3>
           <div className="scroll"><table>
@@ -245,8 +245,8 @@ export function Records({ ctx }: { ctx: Ctx }) {
         ))}
       </div>
       <p className="note">
-        {tab === "game" ? "Top 10 all-time single-game performances. Box scores of record games are kept forever; click one to open it. Highlighted = this season."
-          : tab === "season" ? "Best single seasons in league history, including the season in progress (highlighted). Real NHL history can be added later."
+        {tab === "game" ? "Top 10 single-game performances in this league. Real NHL history only has season totals, so this list starts with your first season. Box scores of record games are kept forever; click one to open it. Highlighted = this season."
+          : tab === "season" ? "Best single seasons in NHL history (since 1917-18) and in this league, including the season in progress (highlighted)."
           : tab === "career" ? "Career totals across every season played in this league. Highlighted = still active."
           : "Best and worst team seasons in league history."}
       </p>

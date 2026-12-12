@@ -65,6 +65,8 @@ export interface Contract {
   bonuses?: import("./clauses.js").Bonus[];
   /** Bonuses earned last season. */
   earned?: number;
+  /** An extension already signed: replaces this deal when it runs out. */
+  next?: { salary: number; years: number };
 }
 
 export type StaffRole = "coach" | "dev" | "goalie" | "scout";

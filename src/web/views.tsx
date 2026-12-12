@@ -21,6 +21,9 @@ export function Rating({ v }: { v: number }) {
   return <span className="rating" style={{ background: `hsl(${hue} 65% 45% / .22)` }}>{v}</span>;
 }
 
+/** "East" -> "Eastern Conference"; "Eastern" stays "Eastern Conference". */
+export const confName = (c: string) => `${c.endsWith("ern") ? c : `${c}ern`} Conference`;
+
 /** Player name that opens the player's profile. */
 export function PLink({ id, name }: { id: string; name: string }) {
   return <a className="plink" href={`#player-${id}`} onClick={(e) => e.stopPropagation()}>{name}</a>;
@@ -322,7 +325,7 @@ export function Standings({ ctx }: { ctx: Ctx }) {
   let body: ReactNode;
   if (view === "league") body = tableOf(table, undefined, "league");
   else if (view === "conference") body = confs.map((c) => (
-    <div key={c} style={{ marginBottom: 24 }}><h3>{c}ern Conference</h3>{tableOf(table.filter((r) => r.team.conference === c), undefined, c)}</div>
+    <div key={c} style={{ marginBottom: 24 }}><h3>{confName(c)}</h3>{tableOf(table.filter((r) => r.team.conference === c), undefined, c)}</div>
   ));
   else if (view === "division") body = confs.flatMap((c) => divsOf(c)).map((d) => (
     <div key={d} style={{ marginBottom: 24 }}><h3>{d}</h3>{tableOf(table.filter((r) => r.team.division === d), 2, d)}</div>
@@ -332,7 +335,7 @@ export function Standings({ ctx }: { ctx: Ctx }) {
     const top = new Set(seeds[c]!.filter((s) => !s.seed.startsWith("WC")).map((s) => s.teamId));
     return (
       <div key={c} style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 28 }}>{c}ern Conference</h2>
+        <h2 style={{ fontSize: 28 }}>{confName(c)}</h2>
         {divsOf(c).map((d) => (
           <div key={d} style={{ marginBottom: 16 }}><h3>{d}</h3>{tableOf(conf.filter((r) => r.team.division === d && top.has(r.team.id)), undefined, d)}</div>
         ))}
@@ -499,7 +502,7 @@ export function Playoffs({ ctx }: { ctx: Ctx }) {
         <div className="grid">
           {Object.entries(seeds).map(([conf, list]) => (
             <div key={conf} className="card">
-              <h3>{conf}ern Conference</h3>
+              <h3>{confName(conf)}</h3>
               <table><tbody>{list.map((s) => (
                 <tr key={s.teamId} className={s.teamId === season.userTeamId ? "you" : ""}>
                   <td className="l" style={{ width: 60 }}><b>{s.seed}</b></td><td className="l">{name(s.teamId)}</td><td className="pts">{pts(s.teamId)} pts</td>
@@ -625,7 +628,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
           {season.teams.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === season.userTeamId ? " (you)" : ""}</option>)}
         </select>
       </div>
-      <p className="note" style={{ marginTop: -8 }}>{team.conference}ern Conference · {team.division} division</p>
+      <p className="note" style={{ marginTop: -8 }}>{confName(team.conference)} · {team.division} division</p>
       <div className="grid" style={{ marginBottom: 20 }}>
         <div className="card lines">
           <h3>Forward lines</h3>
@@ -635,7 +638,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
           <h3>Defence &amp; goalies</h3>
           {lu.defencePairs.map((p, i) => <div key={i}><span>Pair {i + 1}</span>{p.map((id) => <span key={id}>{name(id)}</span>)}<span /></div>)}
           <div><span>Goalies</span><span>{name(lu.startingGoalie)}</span><span className="note">{name(lu.backupGoalie)} (backup)</span><span /></div>
-          <p className="note" style={{ margin: 0 }}>Lines from the last game. They're set automatically around injuries for now; a line editor is coming.</p>
+          <p className="note" style={{ margin: 0 }}>Lines from the last game. Change them on the Lines tab.</p>
         </div>
       </div>
       <h3>Skaters</h3>

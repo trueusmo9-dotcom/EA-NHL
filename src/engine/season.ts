@@ -45,6 +45,8 @@ export interface Award { award: string; playerId?: string; teamId: string; name:
 /** A finished season, kept forever (box scores are not; see the store). */
 export interface SeasonArchive {
   year: number;
+  /** An imported real NHL season (not simulated). */
+  real?: boolean;
   champion: string; finalist: string;
   standings: { teamId: string; name: string; abbrev: string; gp: number; w: number; l: number; otl: number; pts: number; gf: number; ga: number; result: string }[];
   awards: Award[];
@@ -129,6 +131,10 @@ export interface Season {
   bonusReport?: { teamId: string; earned: number; overage: number; payouts: { playerId: string; name: string; teamId: string; earned: number; items: string[] }[] }[];
   /** Long-term injury relief in use, by player. */
   ltir: Record<string, { teamId: string; relief: number; full: boolean; healed?: boolean }>;
+  /** Defunct or relocated franchises that appear in imported history (id -> name, abbreviation). */
+  oldTeams?: Record<string, { name: string; abbrev: string }>;
+  /** Started from the real NHL. */
+  real?: boolean;
   /** The sliders. */
   settings: LeagueSettings;
   /** Salary cap by season end-year (real for 2026-27 and 2027-28, drawn each off-season after). */

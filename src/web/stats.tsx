@@ -310,7 +310,8 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
           <h3>Contract</h3>
           <dl className="info">
             <dt>Cap hit</dt><dd>{p.contract ? <><b>${p.contract.salary.toFixed(2)}M</b> × {p.contract.years} yr{p.contract.years === 1 ? "" : "s"} left{p.contract.elc ? " · entry-level" : ""}</> : "No contract"}</dd>
-            <dt>Status</dt><dd>{season.rfa?.[id] ? `Restricted free agent${season.rfa[id]!.qualified ? ` · qualified at $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : !p.contract ? (p.teamId === "fa" ? "Free agent" : "–") : `${isUFA(season, p) ? "Unrestricted" : "Restricted"} free agent when it expires`}</dd>
+            {p.contract?.next && <><dt>Extension</dt><dd>${p.contract.next.salary.toFixed(2)}M × {p.contract.next.years} yrs, starts when this deal ends</dd></>}
+            <dt>Status</dt><dd>{p.contract?.next ? "Signed through his extension" : season.rfa?.[id] ? `Restricted free agent${season.rfa[id]!.qualified ? ` · qualified at $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : !p.contract ? (p.teamId === "fa" ? "Free agent" : "–") : `${isUFA(season, p) ? "Unrestricted" : "Restricted"} free agent when it expires`}</dd>
             <dt>Clause</dt><dd>{p.contract?.clause ? <>{CLAUSE_LABEL[p.contract.clause.kind]}{p.contract.clause.from ? ` (starts ${p.contract.clause.from - 1}-${String(p.contract.clause.from).slice(2)})` : ""}{p.contract.clause.kind === "MNTC" && <div className="note">Can block: {(p.contract.clause.list ?? []).map((t) => teams.get(t)?.abbrev).filter(Boolean).join(", ")}</div>}</> : "None"}</dd>
             <dt>Bonuses</dt><dd>{p.contract?.bonuses?.length ? <>Up to ${maxBonuses(p.contract).toFixed(2)}M<ul className="blist note">{p.contract.bonuses.map((b, i) => <li key={i}>{bonusText(b)}</li>)}</ul>{p.contract.earned ? <div className="note">Earned ${p.contract.earned.toFixed(2)}M last season</div> : null}</> : "None"}</dd>
             {(p.careerBonuses ?? 0) > 0 && <><dt>Career bonuses</dt><dd>${p.careerBonuses!.toFixed(2)}M earned</dd></>}
@@ -351,24 +352,44 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
 }
 
 /** Contract, draft, awards and season-by-season career stats. */
+/** A player from imported NHL history who isn't in the league (retired before it began). */
+export function HistoricPlayer({ ctx, id }: { ctx: Ctx; id: string }) {
+  const rows = ctx.season.history.flatMap((h) => [...h.skaters, ...h.goalies].filter((x) => x.playerId === id));
+  if (!rows.length) return <p>Player not found.</p>;
+  const last = rows[rows.length - 1]!, first = rows[0]!;
+  const goalie = !("pos" in last);
+  const yrs = ctx.season.history.filter((h) => [...h.skaters, ...h.goalies].some((x) => x.playerId === id)).map((h) => h.year);
+  return (
+    <>
+      <div className="phead"><div>
+        <h2 style={{ marginBottom: 4 }}>{last.name}</h2>
+        <p style={{ margin: 0 }}>{goalie ? "G" : (last as { pos: string }).pos} · NHL {seasonLabel(yrs[0]!)} to {seasonLabel(yrs[yrs.length - 1]!)} · {ctx.teams.get(first.teamId)?.name ?? first.teamId}{first.teamId !== last.teamId ? ` … ${ctx.teams.get(last.teamId)?.name ?? last.teamId}` : ""}</p>
+      </div></div>
+      <Career ctx={ctx} id={id} />
+    </>
+  );
+}
+
 function Career({ ctx, id }: { ctx: Ctx; id: string }) {
   const { season, players, teams, stats } = ctx;
-  const p = players.get(id)!;
+  const known = players.get(id);
   const ab = (t: string) => teams.get(t)?.abbrev ?? "";
   const sk = season.history.flatMap((h) => h.skaters.filter((x) => x.playerId === id).map((x) => ({ ...x, year: h.year, cur: false })));
   const gl = season.history.flatMap((h) => h.goalies.filter((x) => x.playerId === id).map((x) => ({ ...x, year: h.year, cur: false })));
   const archived = season.history.some((h) => h.year === season.year);
   const curS = stats.skaters.get(id), curG = stats.goalies.get(id);
-  if (!archived && curS) sk.push({ playerId: id, name: p.name, pos: p.position, teamId: curS.teamId, age: p.age, gp: curS.gp, g: curS.g, a: curS.a, pts: curS.pts, pm: curS.pm, pim: curS.pim, sog: curS.sog, ppg: curS.ppg, shg: curS.shg, gwg: curS.gwg, hits: curS.hits, blocks: curS.blocks, toi: curS.toi, year: season.year, cur: true });
-  if (!archived && curG) gl.push({ playerId: id, name: p.name, teamId: curG.teamId, age: p.age, gp: curG.gp, gs: curG.gs, w: curG.w, l: curG.l, otl: curG.otl, sa: curG.sa, sv: curG.sv, ga: curG.ga, so: curG.so, toi: curG.toi, year: season.year, cur: true });
+  if (!archived && curS) sk.push({ playerId: id, name: known!.name, pos: known!.position, teamId: curS.teamId, age: known!.age, gp: curS.gp, g: curS.g, a: curS.a, pts: curS.pts, pm: curS.pm, pim: curS.pim, sog: curS.sog, ppg: curS.ppg, shg: curS.shg, gwg: curS.gwg, hits: curS.hits, blocks: curS.blocks, toi: curS.toi, year: season.year, cur: true });
+  if (!archived && curG) gl.push({ playerId: id, name: known!.name, teamId: curG.teamId, age: known!.age, gp: curG.gp, gs: curG.gs, w: curG.w, l: curG.l, otl: curG.otl, sa: curG.sa, sv: curG.sv, ga: curG.ga, so: curG.so, toi: curG.toi, year: season.year, cur: true });
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const p = known ?? ({ name: (sk[0] ?? gl[0])?.name ?? "", position: sk[0]?.pos ?? "G", age: 0, goalie: sk.length ? undefined : {} } as unknown as typeof known & object);
   return (
     <div className="card" style={{ marginBottom: 20 }}>
       <h3>Career</h3>
-      <p style={{ margin: "0 0 10px" }}>
+      {known && <p style={{ margin: "0 0 10px" }}>
         {p.contract ? <>Contract: <b>${p.contract.salary.toFixed(2)}M</b> × {Math.max(0, p.contract.years)} more season{p.contract.years === 1 ? "" : "s"}{p.contract.elc ? " (entry-level)" : ""}</> : <span className="note">No contract</span>}
-        {" · "}{p.draft ? <>Drafted {p.draft.year}, round {p.draft.round}, #{p.draft.pick} by {ab(p.draft.teamId)}</> : <span className="note">Undrafted / founding player</span>}
-      </p>
+        {p.contract?.next && <> · <b>Extension</b> starts after: ${p.contract.next.salary.toFixed(2)}M × {p.contract.next.years}</>}
+        {" · "}{p.draft ? <>Drafted {p.draft.year}, round {p.draft.round}, #{p.draft.pick} by {ab(p.draft.teamId)}</> : <span className="note">Undrafted</span>}
+      </p>}
       {(p.awards ?? []).length > 0 && <p style={{ margin: "0 0 10px" }}>{p.awards!.map((a) => <span key={a} className="tag award">{a}</span>)}</p>}
       {!p.goalie && sk.length > 0 && (
         <div className="scroll"><table>
@@ -376,7 +397,7 @@ function Career({ ctx, id }: { ctx: Ctx; id: string }) {
           <tbody>
             {sk.map((r) => (
               <tr key={r.year} className={r.cur ? "you" : ""}>
-                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age}</td><td>{r.gp}</td><td>{r.g}</td><td>{r.a}</td><td><b>{r.pts}</b></td><td>{r.pm > 0 ? `+${r.pm}` : r.pm}</td><td>{r.pim}</td><td>{r.ppg}</td><td>{r.gwg}</td><td>{r.sog}</td>
+                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age || "–"}</td><td>{r.gp}</td><td>{r.g}</td><td>{r.a}</td><td><b>{r.pts}</b></td><td>{r.pm > 0 ? `+${r.pm}` : r.pm}</td><td>{r.pim}</td><td>{r.ppg}</td><td>{r.gwg}</td><td>{r.sog}</td>
                 <td>{"po" in r && r.po ? `${r.po.g}-${r.po.a}-${r.po.pts}` : "–"}</td>
               </tr>
             ))}
@@ -390,7 +411,7 @@ function Career({ ctx, id }: { ctx: Ctx; id: string }) {
           <tbody>
             {gl.map((r) => (
               <tr key={r.year} className={r.cur ? "you" : ""}>
-                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age}</td><td>{r.gp}</td><td>{r.w}-{r.l}-{r.otl}</td><td>{r.sa}</td><td><b>{pct(r.sv / Math.max(1, r.sa))}</b></td><td>{per60(r.ga, r.toi)}</td><td>{r.so}</td>
+                <td className="l">{seasonLabel(r.year)}{r.cur ? " (now)" : ""}</td><td className="l">{ab(r.teamId)}</td><td>{r.age || "–"}</td><td>{r.gp}</td><td>{r.w}-{r.l}-{r.otl}</td><td>{r.sa}</td><td><b>{pct(r.sv / Math.max(1, r.sa))}</b></td><td>{per60(r.ga, r.toi)}</td><td>{r.so}</td>
               </tr>
             ))}
             {gl.length > 1 && <tr><td className="l"><b>Career</b></td><td /><td /><td>{sum(gl.map((r) => r.gp))}</td><td>{sum(gl.map((r) => r.w))}-{sum(gl.map((r) => r.l))}-{sum(gl.map((r) => r.otl))}</td><td>{sum(gl.map((r) => r.sa))}</td><td><b>{pct(sum(gl.map((r) => r.sv)) / Math.max(1, sum(gl.map((r) => r.sa))))}</b></td><td>{per60(sum(gl.map((r) => r.ga)), sum(gl.map((r) => r.toi)))}</td><td>{sum(gl.map((r) => r.so))}</td></tr>}

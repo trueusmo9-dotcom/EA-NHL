@@ -101,7 +101,8 @@ export function TermsEditor({ ctx, p, years, terms, set }: { ctx: Ctx; p: Player
 
 const ContractTags = ({ p }: { p: Player }) => (
   <>{p.contract?.clause && <span className="tag" title={CLAUSE_LABEL[p.contract.clause.kind]}>{clauseText(p.contract.clause)}</span>}
-    {(p.contract?.bonuses?.length ?? 0) > 0 && <span className="tag" title={p.contract!.bonuses!.map(bonusText).join("\n")}>+${maxBonuses(p.contract).toFixed(2)}M bonuses</span>}</>
+    {(p.contract?.bonuses?.length ?? 0) > 0 && <span className="tag" title={p.contract!.bonuses!.map(bonusText).join("\n")}>+${maxBonuses(p.contract).toFixed(2)}M bonuses</span>}
+    {p.contract?.next && <span className="tag" title="Extension already signed: starts when this deal ends">Ext. ${p.contract.next.salary.toFixed(2)}M × {p.contract.next.years}</span>}</>
 );
 
 // ----------------------------------------------------------------- contracts

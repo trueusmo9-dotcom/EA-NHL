@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   dayDate, finishDraft, finishFreeAgency, finishResigning, offseasonTrading, playerStats, ROUND_NAMES, simDay, simDraft,
-  standings, startNewSeason, startOffseason,
+  newRealSeason, standings, startNewSeason, startOffseason,
   type Player, type Season, type StoredGame, type Team,
 } from "../engine/index.js";
+import { loadRealData } from "./realData";
 import { compressOldGames, freshSeason, loadGame, loadSeason, saveArchive, saveSeason, startLeague, storageUsed } from "./store";
 import { BoxScore, Home, Leaders, Playoffs, Roster, Schedule, Standings } from "./views";
-import { PlayerPage, Stats } from "./stats";
+import { HistoricPlayer, PlayerPage, Stats } from "./stats";
 import { Lines } from "./lines";
 import { Contracts, Draft, FreeAgents, Staff, Trades } from "./office";
 import { History, Records, SeasonPage } from "./history";
@@ -50,15 +51,24 @@ export const seasonLabel = (year: number) => `${year - 1}–${String(year).slice
 
 export function App() {
   const [season, setSeason] = useState<Season | null>(null);
+  const [status, setStatus] = useState("Loading the league…");
   useEffect(() => {
     loadSeason().then(async (s) => {
       if (s) return setSeason(s);
-      const fresh = freshSeason();
+      // first visit: the real NHL (falls back to a fictional league if the data can't load)
+      setStatus("Building the NHL: 32 teams, 1,300 players and every season since 1917…");
+      let fresh: Season;
+      try {
+        const { league, history } = await loadRealData();
+        fresh = newRealSeason(league, history, "tor");
+      } catch {
+        fresh = freshSeason();
+      }
       await startLeague(fresh);
       setSeason(fresh);
     });
   }, []);
-  if (!season) return <p style={{ padding: 24 }}>Loading the league…</p>;
+  if (!season) return <p style={{ padding: 24 }}>{status}</p>;
   return <Game key={season.seed} season={season} onNew={async (s) => { await startLeague(s); setSeason(s); location.hash = "home"; }} />;
 }
 
@@ -66,7 +76,8 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   const [version, setVersion] = useState(0);
   const [route, setRoute] = useState(readHash);
   const [busy, setBusy] = useState(false);
-  const [newOpen, setNewOpen] = useState(false);
+  // leagues from before the real-NHL update are offered the switch once
+  const [newOpen, setNewOpen] = useState(!season.real && !sessionStorage.getItem("eanhl-real-offered"));
   const [saveFailed, setSaveFailed] = useState(false);
   const [used, setUsed] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -80,7 +91,11 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   useEffect(() => { storageUsed().then(setUsed); }, [version]);
 
   /* eslint-disable react-hooks/exhaustive-deps */
-  const teams = useMemo(() => new Map(season.teams.map((t) => [t.id, t])), [season, version]);
+  // current teams, plus defunct / relocated franchises from imported history (name and abbreviation only)
+  const teams = useMemo(() => new Map<string, Team>([
+    ...Object.entries(season.oldTeams ?? {}).map(([id, t]) => [id, { id, name: t.name, abbrev: t.abbrev, conference: "", division: "", players: [], lineup: undefined } as unknown as Team] as const),
+    ...season.teams.map((t) => [t.id, t] as const),
+  ]), [season, version]);
   const players = useMemo(() => {
     const m = new Map<string, Player & { teamId: string }>();
     for (const p of season.retired) m.set(p.id, { ...p, teamId: "ret" });
@@ -177,7 +192,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   if (route.startsWith("game-")) view = <GameRoute key={route} ctx={ctx} id={route.slice(5)} />;
   else if (route.startsWith("player-")) {
     const id = route.slice(7);
-    view = players.has(id) ? <PlayerPage key={id} ctx={ctx} id={id} /> : <p>Player not found.</p>;
+    view = players.has(id) ? <PlayerPage key={id} ctx={ctx} id={id} /> : <HistoricPlayer key={id} ctx={ctx} id={id} />;
   } else if (route.startsWith("season-")) view = <SeasonPage ctx={ctx} year={Number(route.slice(7))} />;
   else view = ({
     standings: <Standings ctx={ctx} />, schedule: <Schedule ctx={ctx} />, playoffs: <Playoffs ctx={ctx} />,
@@ -232,19 +247,48 @@ function GameRoute({ ctx, id }: { ctx: Ctx; id: string }) {
 }
 
 function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s: Season) => void; onClose: () => void }) {
-  const [pick, setPick] = useState(current.userTeamId);
-  const divisions = [...new Set(current.teams.map((t) => t.division))];
+  const [mode, setMode] = useState<"real" | "fictional">("real");
+  const [real, setReal] = useState<Awaited<ReturnType<typeof loadRealData>> | null>(null);
+  const [err, setErr] = useState("");
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { if (mode === "real" && !real) loadRealData().then(setReal).catch((e) => setErr(String(e.message ?? e))); }, [mode, real]);
+  const fictional = useMemo(() => freshSeason(undefined, 1), []);
+  const teamList = mode === "real" ? (real?.league.teams ?? []) : fictional.teams;
+  const [pick, setPick] = useState(current.real ? current.userTeamId : "tor");
+  const chosen = teamList.find((t) => t.id === pick) ?? teamList[0];
+  const divisions = [...new Set(teamList.map((t) => t.division))];
+  const close = () => { sessionStorage.setItem("eanhl-real-offered", "1"); onClose(); };
+  const start = async () => {
+    if (!chosen) return;
+    setStarting(true);
+    await new Promise((r) => setTimeout(r, 30));
+    sessionStorage.setItem("eanhl-real-offered", "1");
+    onStart(mode === "real" && real ? newRealSeason(real.league, real.history, chosen.id) : freshSeason(chosen.id));
+  };
   return (
-    <div className="dlg" role="dialog" aria-modal="true" aria-label="New league" onClick={onClose}>
+    <div className="dlg" role="dialog" aria-modal="true" aria-label="New league" onClick={close}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
         <h2>New league</h2>
-        <p className="note">Starts a fresh league with newly generated players. Your current league and all its history will be replaced.</p>
+        <div className="bar">
+          <span className="seg">
+            <button className={mode === "real" ? "on" : ""} onClick={() => { setMode("real"); setPick("tor"); }}>Real NHL 2026-27</button>
+            <button className={mode === "fictional" ? "on" : ""} onClick={() => { setMode("fictional"); setPick(fictional.teams[0]!.id); }}>Fictional league</button>
+          </span>
+        </div>
+        <p className="note">
+          {mode === "real"
+            ? "Today's NHL: real teams, rosters, contracts and prospects, with ratings built from the last three seasons, and every NHL season since 1917-18 in the record book."
+            : "A league of made-up teams and players."}
+          {" "}Your current league and its history will be replaced.
+        </p>
+        {mode === "real" && !real && !err && <p>Loading NHL data…</p>}
+        {err && <p className="msg">The NHL data couldn't load ({err}). You can still start a fictional league.</p>}
         {divisions.map((d) => (
           <div key={d}>
             <h3 style={{ marginTop: 12 }}>{d}</h3>
             <div className="teams">
-              {current.teams.filter((t) => t.division === d).map((t) => (
-                <button key={t.id} className={pick === t.id ? "on" : ""} onClick={() => setPick(t.id)}>
+              {teamList.filter((t) => t.division === d).map((t) => (
+                <button key={t.id} className={chosen?.id === t.id ? "on" : ""} onClick={() => setPick(t.id)}>
                   <b>{t.abbrev}</b>{t.name}
                 </button>
               ))}
@@ -252,8 +296,8 @@ function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s
           </div>
         ))}
         <div className="bar" style={{ position: "sticky", bottom: 0, background: "var(--bg)", paddingTop: 8 }}>
-          <button className="go" onClick={() => onStart(freshSeason(pick))}>Start as {current.teams.find((t) => t.id === pick)!.abbrev}</button>
-          <button onClick={onClose}>Cancel</button>
+          <button className="go" disabled={!chosen || starting} onClick={start}>{starting ? "Building the league…" : `Start as ${chosen?.abbrev ?? ""}`}</button>
+          <button onClick={close}>Cancel</button>
         </div>
       </div>
     </div>

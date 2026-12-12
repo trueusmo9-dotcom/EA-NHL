@@ -145,6 +145,9 @@ export async function startLeague(s: Season): Promise<boolean> {
     tx.objectStore("games").clear();
     tx.objectStore("history").clear();
     tx.objectStore("league").delete("current");
+    // imported history (real NHL seasons) is saved with the new league
+    const hist = tx.objectStore("history");
+    for (const a of s.history) hist.put({ key: `${leagueId(s)}:${a.year}`, league: leagueId(s), archive: a });
     await done(tx);
     saved.clear();
   } catch {
