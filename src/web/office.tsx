@@ -553,9 +553,10 @@ export function Draft({ ctx }: { ctx: Ctx }) {
           <p className="note">Head scout rating {team.staff?.scout.rating ?? 50}: POT is his estimate and can be off, especially for weaker scouts. OVR is today's ability.</p>
           <SortTable rows={ranked.slice(0, 80)} rowKey={(p) => p.id} cols={[
             { key: "rank", label: "#", l: true, get: (p) => ranked.indexOf(p) + 1, asc: true },
-            { key: "name", label: "Prospect", l: true, get: (p) => p.name },
+            { key: "name", label: "Prospect", l: true, get: (p) => p.name, show: (p) => <PLink id={p.id} name={p.name} /> },
             { key: "pos", label: "Pos", l: true, get: (p) => p.position },
             { key: "age", label: "Age", get: (p) => p.age },
+            { key: "club", label: "Plays for", l: true, get: (p) => p.club?.team ?? "", show: (p) => { const lg = p.club ? season.leagues?.[p.club.league] : undefined; const t = lg?.teams.find((x) => x.id === p.club!.team); return t ? <span className="note">{t.name} ({lg!.short})</span> : <span className="note">–</span>; } },
             { key: "ovr", label: "OVR", get: overall, show: (p) => <Rating v={overall(p)} /> },
             { key: "pot", label: "POT", get: pot, show: (p) => <Rating v={pot(p)} /> },
             { key: "act", label: "", get: () => 0, show: (p) => <button disabled={!onClock || ctx.busy} onClick={async () => { draftPlayer(season, p.id); setMsg(`You drafted ${p.name}.`); await ctx.commit(); }}>Draft</button> },

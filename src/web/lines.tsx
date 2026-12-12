@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
-  type Deployment, type Lineup, type Player, type TeamSettings,
+  type Deployment, type Lineup, type Player, type Team, type TeamSettings,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { Rating } from "./views";
@@ -42,9 +42,9 @@ const isST = (s: Slot) => s.startsWith("pp") || s.startsWith("pk");
 const isG = (s: Slot) => s === "g0" || s === "g1";
 const dressedIds = (lu: Lineup) => new Set([...lu.forwardLines.flat(), ...lu.defencePairs.flat()]);
 
-export function Lines({ ctx, commit }: { ctx: Ctx; commit: () => void }) {
+export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () => void; team?: Team }) {
   const { season, players } = ctx;
-  const team = ctx.teams.get(season.userTeamId)!;
+  const team = teamProp ?? ctx.teams.get(season.userTeamId)!;
   const settings: TeamSettings = { ...DEFAULT_SETTINGS, ...team.settings };
   // roster moves (trades, releases, off-season) can leave departed players in saved lines
   const onRoster = new Set(team.players.map((p) => p.id));

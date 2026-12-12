@@ -10,7 +10,8 @@ import { PLink, Rating, SortTable, type Col } from "./views";
 
 const money = (m: number) => `$${m.toFixed(2)}M`;
 
-interface Slider { key: keyof LeagueSettings; label: string; min: number; max: number; step: number; fmt: (v: number) => string; help: string }
+type NumKey = Exclude<keyof LeagueSettings, "simLeagues">;
+interface Slider { key: NumKey; label: string; min: number; max: number; step: number; fmt: (v: number) => string; help: string }
 
 const SLIDERS: Slider[] = [
   { key: "capGrowth", label: "Average cap growth", min: 0, max: 12, step: 0.5, fmt: (v) => `${v.toFixed(1)}% a year`, help: "Where the cap heads on average once the real 2026-27 and 2027-28 figures run out." },
@@ -41,7 +42,7 @@ export function Settings({ ctx }: { ctx: Ctx }) {
   const { season } = ctx;
   const [draft, setDraft] = useState<LeagueSettings>({ ...season.settings });
   const [saved, setSaved] = useState(false);
-  const dirty = SLIDERS.some((s) => draft[s.key] !== season.settings[s.key]);
+  const dirty = SLIDERS.some((s) => draft[s.key] !== season.settings[s.key]) || (draft.simLeagues !== false) !== (season.settings.simLeagues !== false);
   const futures = useMemo(() => preview(draft, season.seed), [draft, season.seed]);
   const caps = Object.entries(season.caps).map(([y, c]) => ({ year: Number(y), ...c })).sort((a, b) => a.year - b.year);
   const now = contractYear(season);
@@ -64,6 +65,10 @@ export function Settings({ ctx }: { ctx: Ctx }) {
             <p className="note">{s.help}</p>
           </div>
         ))}
+        {season.leagues && <label className="chk" style={{ display: "flex", gap: 8, alignItems: "center", margin: "6px 0" }}>
+          <input type="checkbox" checked={draft.simLeagues !== false} onChange={(e) => { setDraft({ ...draft, simLeagues: e.target.checked }); setSaved(false); }} />
+          <span><b>Play the AHL, CHL and NCAA game by game</b> <span className="note">Full schedules, standings and box-score stats. Off: about 3× faster sims, and their stats are estimated at season's end.</span></span>
+        </label>}
         <div className="bar" style={{ marginTop: 8 }}>
           <button className="go" disabled={!dirty || ctx.busy} onClick={save}>Save settings</button>
           {dirty && <button onClick={() => setDraft({ ...season.settings })}>Undo</button>}

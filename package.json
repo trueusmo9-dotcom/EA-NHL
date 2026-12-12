@@ -13,8 +13,8 @@
     "preview": "vite preview",
     "sim:career": "tsx src/cli/simCareer.ts",
     "import:fetch": "bash scripts/fetch_real.sh data/raw",
-    "import:build": "tsx scripts/fict_dist.ts data/raw && python3 scripts/build_real_league.py data/raw data/real/league.json && python3 scripts/build_history.py data/raw data/real/history.json && gzip -9 -c data/real/league.json > data/packed/league.json.gz && gzip -9 -c data/real/history.json > data/packed/history.json.gz",
-    "data": "mkdir -p public/data && gunzip -c data/packed/league.json.gz > public/data/league.json && gunzip -c data/packed/history.json.gz > public/data/history.json"
+    "import:build": "tsx scripts/fict_dist.ts data/raw && python3 scripts/build_real_league.py data/raw data/real/league.json && python3 scripts/build_history.py data/raw data/real/history.json && python3 scripts/build_leagues.py data/raw data/real/league.json data/real/leagues.json && gzip -9 -c data/real/league.json > data/packed/league.json.gz && gzip -9 -c data/real/history.json > data/packed/history.json.gz && gzip -9 -c data/real/leagues.json > data/packed/leagues.json.gz",
+    "data": "mkdir -p public/data && gunzip -c data/packed/league.json.gz > public/data/league.json && gunzip -c data/packed/history.json.gz > public/data/history.json && gunzip -c data/packed/leagues.json.gz > public/data/leagues.json"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

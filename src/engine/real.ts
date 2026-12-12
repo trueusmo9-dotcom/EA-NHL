@@ -14,6 +14,7 @@ import { resetRatingPot } from "./potentials.js";
 import { computeMarket, initialFame, updateFame } from "./market.js";
 import { buildSchedule, TRADE_DEADLINE_DAY, type Season, type SeasonArchive } from "./season.js";
 import { ensureDressable, trimActive } from "./offseason.js";
+import { GAMES, startLeagueSeason } from "./leagues.js";
 
 export interface RealPlayer {
   id: string; name: string; pos: Position; age: number; birth?: string;
@@ -26,6 +27,15 @@ export interface RealLeagueData {
   year: number;
   teams: { id: string; abbrev: string; name: string; conference: string; division: string }[];
   players: RealPlayer[];
+}
+export interface RealLeaguesData {
+  leagues: { id: string; name: string; short: string; level: "sim" | "lite"; country: string; teams: { id: string; name: string; abbrev: string; division?: string; affiliate?: string }[] }[];
+  strength: Record<string, { mean: number; sd: number }>;
+  players: {
+    id: string; name?: string; pos?: Position; age?: number; birth?: string; league: string; team: string;
+    ratings?: Record<string, number>; potential?: number; link?: string; keepNhl?: boolean; nat?: string;
+    stat?: { gp: number; g?: number; a?: number; pts?: number; pim?: number; pm?: number; sog?: number; sa?: number; ga?: number; mins?: number };
+  }[];
 }
 export interface RealHistoryData {
   seasons: SeasonArchive[];
@@ -48,7 +58,7 @@ function toPlayer(r: RealPlayer): Player {
 
 /** The current NHL as a new league, with real history behind it. */
 export function newRealSeason(data: RealLeagueData, history: RealHistoryData, userTeamId?: string,
-  settings: LeagueSettings = DEFAULT_LEAGUE_SETTINGS, seed = Math.floor(Math.random() * 1e9)): Season {
+  settings: LeagueSettings = DEFAULT_LEAGUE_SETTINGS, seed = Math.floor(Math.random() * 1e9), leagues?: RealLeaguesData): Season {
   const year = data.year;
   const rng = new Rng(seed + 7);
   const caps: CapTable = { ...REAL_CAPS };
@@ -63,6 +73,7 @@ export function newRealSeason(data: RealLeagueData, history: RealHistoryData, us
   const unsignedActive: Player[] = [];
   for (const r of data.players) {
     const p = toPlayer(r);
+    if (r.birth) p.birth = r.birth.slice(0, 10);
     if (r.contract && r.slot !== "fa") {
       p.contract = { salary: r.contract.salary, years: r.contract.years };
       if (r.contract.elc) {
@@ -120,11 +131,57 @@ export function newRealSeason(data: RealLeagueData, history: RealHistoryData, us
       if (cl) p.contract.clause = cl;
     }
   }
+  if (leagues) addLeagues(season, leagues);
   season.ratingTargets = leagueAverages(teams);
   initialFame([...teams.flatMap((t) => [...t.players, ...(t.reserves ?? [])]), ...freeAgents]);
   updateFame(season);   // last real season's performance and trophies
   computeMarket(season);
   return season;
+}
+
+/** Junior, college, AHL and European leagues: clubs, rosters, NHL teams' prospects placed with their clubs. */
+function addLeagues(s: Season, data: RealLeaguesData) {
+  s.leagues = {};
+  for (const l of data.leagues) {
+    s.leagues[l.id] = {
+      id: l.id, name: l.name, short: l.short, level: l.level, country: l.country,
+      strength: data.strength[l.id] ?? { mean: 40, sd: 6 }, teams: l.teams.map((t) => ({ ...t })),
+      gamesPerTeam: GAMES[l.id] ?? 60, schedule: [], results: {}, skaters: {}, goalies: {}, history: [],
+    };
+  }
+  const nhlPlayers = new Map<string, Player>();
+  for (const t of s.teams) for (const p of [...t.players, ...(t.reserves ?? [])]) nhlPlayers.set(p.id, p);
+  const fa = new Map(s.freeAgents.map((p) => [p.id, p]));
+  s.pool = [];
+  for (const r of data.players) {
+    const lid = r.league;
+    if (!s.leagues[lid]) continue;
+    if (r.link) {
+      const p = nhlPlayers.get(r.link) ?? fa.get(r.link);
+      if (!p) continue;
+      if (!r.keepNhl && r.ratings) {
+        // no NHL sample: rate him from this league instead (keep the better ceiling)
+        const pot = Math.max(p.potential ?? 0, r.potential ?? 0);
+        if (p.goalie) p.goalie = r.ratings as unknown as GoalieRatings; else p.skater = { ...p.skater!, ...(r.ratings as unknown as SkaterRatings) };
+        p.potential = pot;
+        resetRatingPot(p);
+      }
+      if (r.birth && !p.birth) p.birth = r.birth;
+      if (fa.has(p.id)) { s.freeAgents = s.freeAgents.filter((x) => x.id !== p.id); p.contract = undefined; s.pool.push(p); }
+      // only players in the minors (or with rights only) play for a club
+      if (s.freeAgents.includes(p)) continue;
+      if (!s.teams.some((t) => t.players.includes(p))) p.club = { league: lid, team: r.team };
+      continue;
+    }
+    if (!r.ratings || !r.pos || !r.name || (r.pos === "G" && !r.ratings.goaltending)) continue;
+    const p: Player = { id: r.id, name: r.name, position: r.pos, age: r.age ?? 22, potential: r.potential };
+    if (r.pos === "G") p.goalie = r.ratings as unknown as GoalieRatings; else p.skater = r.ratings as unknown as SkaterRatings;
+    if (r.birth) p.birth = r.birth;
+    p.club = { league: lid, team: r.team };
+    resetRatingPot(p);
+    s.pool.push(p);
+  }
+  startLeagueSeason(s);
 }
 
 /** Overall for display in reports (re-exported for scripts). */

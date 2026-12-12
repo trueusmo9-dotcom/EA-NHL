@@ -50,9 +50,12 @@ export function ensureRatingPot(p: Player): Record<string, number> {
   const keys = ratingKeys(p);
   if (p.ratingPot && keys.every((k) => p.ratingPot![k] !== undefined)) return p.ratingPot;
   const target = Math.max(overall(p), p.potential ?? overall(p));
+  // big gaps (young prospects) grow more evenly, so no single rating runs away to the cap
+  const spread = target - overall(p) > 15 ? 0.3 : 0.55;
   const shape: Record<string, number> = {};
-  for (const k of keys) shape[k] = (GROW[k] ?? 0.8) * Math.max(0.1, Math.min(2.2, 1 + 0.55 * hashNormal(`${p.id}:${k}`)));
-  const at = (m: number) => Object.fromEntries(keys.map((k) => [k, clampR(cur[k]! + m * shape[k]!)]));
+  for (const k of keys) shape[k] = (GROW[k] ?? 0.8) * Math.max(0.1, Math.min(2.2, 1 + spread * hashNormal(`${p.id}:${k}`)));
+  const capR = (x: number) => Math.round(Math.max(20, Math.min(95, x)));
+  const at = (m: number) => Object.fromEntries(keys.map((k) => [k, Math.max(cur[k]!, capR(cur[k]! + m * shape[k]!))]));
   let lo = 0, hi = 60;
   for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (overallWith(p, at(mid)) < target) lo = mid; else hi = mid; }
   const caps = at(hi);

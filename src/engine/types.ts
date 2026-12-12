@@ -43,6 +43,12 @@ export interface Player {
   signedYear?: number;
   /** How well known he is around the league, 0–100. */
   fame?: number;
+  /** Club outside the NHL he currently plays for (AHL affiliate, junior, college, Europe). */
+  club?: { league: string; team: string };
+  /** Birthdate (YYYY-MM-DD) where known: decides draft eligibility. */
+  birth?: string;
+  /** Seasons played outside the NHL in this league's history. */
+  clubCareer?: import("./leagues.js").ClubCareerLine[];
   /** Ceiling for each individual rating (see potentials.ts). */
   ratingPot?: Record<string, number>;
   /** Days on injured reserve last season (100+ makes him eligible for bonuses). */

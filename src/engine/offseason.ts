@@ -10,6 +10,7 @@ import {
 } from "./players.js";
 import { makeStaffPool, STAFF_BUDGET, staffCost } from "./staff.js";
 import { drawCap } from "./league.js";
+import { archiveLeagues, developPool, leagueOffseason, poolDraftClass, returnUndrafted, startLeagueSeason } from "./leagues.js";
 import { resetRatingPot, syncPotential } from "./potentials.js";
 import {
   aiClause, aiVeteranBonuses, BONUS_CUSHION, bonusEligibility, checkBonuses, clauseActive, clauseEligible, clauseStart, concessions, yearsToUfa, makeElc,
@@ -100,6 +101,7 @@ export function startOffseason(s: Season): SeasonArchive {
   const rng = rngFor(s, 1);
   const archive = archiveSeason(s);
   s.history.push(archive);
+  archiveLeagues(s);
   updateFame(s);
 
   // performance bonuses: earned bonuses go on this season's cap; any excess is next season's overage
@@ -242,7 +244,10 @@ function setupDraft(s: Season, rng: Rng) {
       slots.push({ pick: (r - 1) * order.length + i + 1, round: r, teamId: owner, originalTeamId: orig });
     });
   }
-  const prospects = generateDraftClass(s, rng);
+  // real prospects from junior, college and Europe, topped up with generated ones
+  const size = ROUNDS * s.teams.length + 60;
+  const real = s.leagues ? poolDraftClass(s, size) : [];
+  const prospects = [...real, ...generateDraftClass(s, rng).slice(0, Math.max(0, size - real.length))];
   const top = lottery.find((l) => l.to === 1) ?? lottery[0]!;
   addNews(s, `${s.teams.find((t) => t.id === top.teamId)!.name} win the draft lottery (moving from #${top.from} to #${top.to})`, "draft", top.teamId);
   return { year: s.year, order: slots, current: 0, prospects, lottery };
@@ -283,6 +288,8 @@ export function simDraft(s: Season, all = false) {
 
 export function finishDraft(s: Season) {
   simDraft(s, true);
+  returnUndrafted(s);
+  s.draft!.prospects = [];
   for (const t of s.teams) for (let r = 1; r <= ROUNDS; r++) (t.picks ??= []).push({ year: s.year + 3, round: r, originalTeamId: t.id });
   s.phase = "resign";
 }
@@ -685,6 +692,8 @@ function trainingCamp(s: Season) {
   }
   for (const p of s.freeAgents) { developPlayer(p, rng); p.age++; }
   for (const p of s.draft?.prospects ?? []) p.age++;
+  developPool(s, rng);
+  leagueOffseason(s);
   recentre(s);
   computeMarket(s);
   for (const c of changes) {
@@ -780,6 +789,7 @@ export function startNewSeason(s: Season) {
     t.lineup = auto ? autoLineup(t.players) : repairLineup(t.lineup, t.players, new Set());
     t.tonight = undefined;
   }
+  startLeagueSeason(s);
   computeMarket(s);
 }
 

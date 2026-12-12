@@ -131,6 +131,10 @@ export interface Season {
   bonusReport?: { teamId: string; earned: number; overage: number; payouts: { playerId: string; name: string; teamId: string; earned: number; items: string[] }[] }[];
   /** Long-term injury relief in use, by player. */
   ltir: Record<string, { teamId: string; relief: number; full: boolean; healed?: boolean }>;
+  /** Other leagues (AHL, CHL, NCAA, USHL, Europe). */
+  leagues?: Record<string, import("./leagues.js").LeagueState>;
+  /** Players in those leagues who don't belong to an NHL team. */
+  pool?: Player[];
   /** Defunct or relocated franchises that appear in imported history (id -> name, abbreviation). */
   oldTeams?: Record<string, { name: string; abbrev: string }>;
   /** Started from the real NHL. */

@@ -18,6 +18,8 @@ export interface LeagueSettings {
   aiTradeRate: number;
   /** How often AI teams send you trade offers (1 = about one a week in season). */
   aiOfferRate: number;
+  /** Play the AHL, CHL and NCAA game by game (off: their stats are estimated at season's end). */
+  simLeagues?: boolean;
 }
 
 export const DEFAULT_LEAGUE_SETTINGS: LeagueSettings = {

@@ -14,6 +14,7 @@ import { History, Records, SeasonPage } from "./history";
 import { Rankings, Settings } from "./league";
 import { Glossary } from "./glossary";
 import { Editor } from "./editor";
+import { Affiliate, ClubPage, LeaguePage, LeaguesHome, Prospects } from "./leaguesUI";
 
 export interface Ctx {
   season: Season;
@@ -34,15 +35,16 @@ const NAV: [string, string, string[]][] = [
   ["standings", "Standings", ["standings"]],
   ["schedule", "Schedule", ["schedule"]],
   ["playoffs", "Playoffs", ["playoffs"]],
-  ["lines", "Team", ["lines", "roster", "contracts", "staff"]],
+  ["lines", "Team", ["lines", "roster", "contracts", "affiliate", "staff"]],
   ["stats", "Stats", ["stats", "leaders", "rankings", "glossary"]],
   ["trades", "Front office", ["trades", "freeagents", "draft"]],
+  ["leagues", "Leagues", ["leagues", "prospects"]],
   ["history", "League", ["history", "records", "settings", "editor"]],
 ];
 const SUB: Record<string, string> = {
   lines: "Lines", roster: "Roster", contracts: "Contracts", staff: "Staff", stats: "Stats", leaders: "Leaders",
   trades: "Trades", freeagents: "Free agents", draft: "Draft", history: "Seasons", records: "Records",
-  settings: "Settings", rankings: "Rankings", glossary: "How it's calculated", editor: "Editor",
+  settings: "Settings", rankings: "Rankings", glossary: "How it's calculated", editor: "Editor", leagues: "All leagues", prospects: "Draft prospects", affiliate: "Affiliate",
 };
 
 const readHash = () => location.hash.replace(/^#/, "") || "home";
@@ -59,8 +61,8 @@ export function App() {
       setStatus("Building the NHL: 32 teams, 1,300 players and every season since 1917…");
       let fresh: Season;
       try {
-        const { league, history } = await loadRealData();
-        fresh = newRealSeason(league, history, "tor");
+        const { league, history, leagues } = await loadRealData();
+        fresh = newRealSeason(league, history, "tor", undefined, undefined, leagues);
       } catch {
         fresh = freshSeason();
       }
@@ -99,6 +101,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   const players = useMemo(() => {
     const m = new Map<string, Player & { teamId: string }>();
     for (const p of season.retired) m.set(p.id, { ...p, teamId: "ret" });
+    for (const p of season.pool ?? []) m.set(p.id, { ...p, teamId: "club" });
     for (const p of season.draft?.prospects ?? []) m.set(p.id, { ...p, teamId: "draft" });
     for (const p of season.freeAgents) m.set(p.id, { ...p, teamId: "fa" });
     for (const t of season.teams) for (const p of [...t.players, ...(t.reserves ?? [])]) m.set(p.id, { ...p, teamId: t.id });
@@ -185,6 +188,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
     : <button onClick={() => step(() => startNewSeason(season), "home")}>Start the {next} season</button>;
 
   const group = route.startsWith("game-") ? "schedule" : route.startsWith("player-") ? "stats" : route.startsWith("season-") ? "history"
+    : route.startsWith("lg-") || route.startsWith("club-") ? "leagues"
     : NAV.find(([, , r]) => r.includes(route))?.[0] ?? "home";
   const subs = NAV.find(([id]) => id === group)?.[2] ?? [];
 
@@ -194,12 +198,15 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
     const id = route.slice(7);
     view = players.has(id) ? <PlayerPage key={id} ctx={ctx} id={id} /> : <HistoricPlayer key={id} ctx={ctx} id={id} />;
   } else if (route.startsWith("season-")) view = <SeasonPage ctx={ctx} year={Number(route.slice(7))} />;
+  else if (route.startsWith("lg-")) view = <LeaguePage key={route} ctx={ctx} id={route.slice(3)} />;
+  else if (route.startsWith("club-")) view = <ClubPage key={route} ctx={ctx} id={route.slice(5)} />;
   else view = ({
     standings: <Standings ctx={ctx} />, schedule: <Schedule ctx={ctx} />, playoffs: <Playoffs ctx={ctx} />,
     roster: <Roster ctx={ctx} />, lines: <Lines ctx={ctx} commit={commit} />, contracts: <Contracts ctx={ctx} />,
     staff: <Staff ctx={ctx} />, stats: <Stats ctx={ctx} />, leaders: <Leaders ctx={ctx} />, trades: <Trades ctx={ctx} />,
     freeagents: <FreeAgents ctx={ctx} />, draft: <Draft ctx={ctx} />, history: <History ctx={ctx} />, records: <Records ctx={ctx} />,
     settings: <Settings ctx={ctx} />, rankings: <Rankings ctx={ctx} />, glossary: <Glossary ctx={ctx} />, editor: <Editor ctx={ctx} />,
+    leagues: <LeaguesHome ctx={ctx} />, prospects: <Prospects ctx={ctx} />, affiliate: <Affiliate ctx={ctx} commit={commit} />,
   } as Record<string, JSX.Element>)[route] ?? <Home ctx={ctx} />;
 
   return (
@@ -263,7 +270,7 @@ function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s
     setStarting(true);
     await new Promise((r) => setTimeout(r, 30));
     sessionStorage.setItem("eanhl-real-offered", "1");
-    onStart(mode === "real" && real ? newRealSeason(real.league, real.history, chosen.id) : freshSeason(chosen.id));
+    onStart(mode === "real" && real ? newRealSeason(real.league, real.history, chosen.id, undefined, undefined, real.leagues) : freshSeason(chosen.id));
   };
   return (
     <div className="dlg" role="dialog" aria-modal="true" aria-label="New league" onClick={close}>

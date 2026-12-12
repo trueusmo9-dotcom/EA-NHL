@@ -49,4 +49,17 @@ for f in history/team_*_2.json; do
   [ -s "history/team_${sid}_3.json" ] || { curl -sf --max-time 60 "https://api.nhle.com/stats/rest/en/team/summary?limit=100&cayenneExp=seasonId=${sid}%20and%20gameTypeId=3" \
     | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)['data']))" > "history/team_${sid}_3.json"; sleep 0.15; }
 done
+# other leagues: AHL / OHL / WHL / QMJHL / USHL (HockeyTech), NCAA (College Hockey News), Liiga, DEL
+python3 "$(dirname "$0")/fetch_hockeytech.py" minor 2>/dev/null || python3 ../../scripts/fetch_hockeytech.py minor
+mkdir -p ncaa euro
+for u in "overall.php" "overall-goalie.php" "overall.php?season=20252026" "overall-goalie.php?season=20252026"; do
+  get "ncaa/$(echo "$u" | tr '?=' '__').html" "https://www.collegehockeynews.com/stats/$u"; sleep 1
+done
+for y in 2027 2026; do get "euro/liiga_$y.json" "https://liiga.fi/api/v2/players/stats/summed/$y/$y/runkosarja/true?dataType=basicStats"; done
+curl -sfL -A "Mozilla/5.0" --max-time 60 -o euro/del_home.html https://www.penny-del.org
+for t in $(grep -o 'href="/teams/[^/"]*/statistiken"' euro/del_home.html | sed 's|href="/teams/||;s|/statistiken"||' | sort -u); do
+  curl -sfL -A "Mozilla/5.0" --max-time 60 -o "euro/del_$t.html" "https://www.penny-del.org/teams/$t/statistiken"; sleep 0.5
+done
+cp "$(dirname "$0")/../data/manual/khl_top.csv" euro/ 2>/dev/null || true
+# KHL: euro/khl_top.csv holds QuantHockey's top-50 table (CC BY-NC), copied by hand (the site blocks automated downloads)
 echo "Downloaded to $RAW"

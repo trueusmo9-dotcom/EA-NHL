@@ -317,3 +317,11 @@ dl.info .blist { margin: 4px 0 0; padding-left: 18px }
 .eform h4 { margin: 16px 0 6px }
 .etable input { width: 70px; text-align: right }
 @media (max-width: 800px) { .editor { grid-template-columns: 1fr } .elist { max-height: 50vh } }
+
+/* other leagues */
+.lggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px }
+.lgcard { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit }
+.lgcard b { font-size: 22px }
+.lgcard:hover { outline: 2px solid var(--line) }
+.clublist { columns: 2; margin: 0; padding-left: 18px }
+.tag.mine { background: #0b3d91; color: #fff }

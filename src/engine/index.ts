@@ -18,3 +18,4 @@ export * from "./clauses.js";
 export * from "./potentials.js";
 export * from "./editor.js";
 export * from "./real.js";
+export * from "./leagues.js";

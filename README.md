@@ -53,6 +53,26 @@ Sources: MoneyPuck.com (season stats, player list), the NHL's public stats and w
 (rosters, prospects, draft details, all-time season totals), highdanger.com (contracts).
 For personal use.
 
+## Other leagues
+
+Every NHL team has its real AHL affiliate. The AHL, OHL, WHL, QMJHL and NCAA play full
+schedules game by game on the same days as the NHL (same engine, each league's ratings
+shifted to the engine's center, so stats look like that league's). The USHL, KHL, SHL,
+Liiga, National League, DEL and Czech Extraliga are season-level: stat lines come from
+ratings at the end of each season. Players are rated on the NHL scale by league strength
+(an average regular: KHL ~45, AHL ~42, SHL ~41, Liiga ~40, NCAA ~35, CHL ~31, USHL ~28)
+and production for their league; potential from age and production for their age.
+
+NHL teams' signed minor-leaguers play for the affiliate (CHL players under 20 go back to
+junior); drafted players keep playing for their junior, college or European club until
+signed. Each draft class is the real draft-eligible players (18 by Sept. 15) from every
+league; each summer junior players age out, college seniors graduate, and new 16-year-olds
+join the CHL and USHL. You can set your affiliate's lines and tactics (Team > Affiliate).
+
+Sources: HockeyTech LeagueStat (AHL, OHL, WHL, QMJHL, USHL), College Hockey News (NCAA),
+liiga.fi, penny-del.org, QuantHockey.com (KHL top scorers, CC BY-NC). NHL prospects in
+other European leagues are placed at their clubs from their NHL player pages.
+
 ## Quick start
 
 ```bash

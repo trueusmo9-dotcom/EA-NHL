@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
   bonusText, CLAUSE_LABEL, clauseText, dayDate, ratingKeys, ratingsOf, RATING_LABEL, scoutedRatingPot, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
-  type GoalieSeason, type SkaterSeason, type TeamTotals,
+  type GoalieSeason, type Player, type SkaterSeason, type TeamTotals,
 } from "../engine/index.js";
 import { seasonLabel } from "./App";
 import type { Ctx } from "./App";
@@ -255,9 +255,13 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
   const team = teams.get(p.teamId);
   const user = teams.get(season.userTeamId)!;
   const pot = scoutedPotential(p, user.id, user.staff?.scout.rating ?? 50);
-  const where = team ? <a href="#roster" onClick={() => sessionSet("roster", team.id)}>{team.name}</a>
-    : p.teamId === "fa" ? "Free agent" : p.teamId === "draft" ? `${season.year} draft prospect` : `Retired${p.retiredYear ? ` (${p.retiredYear})` : ""}`;
-  const minors = team && (team.reserves ?? []).some((x) => x.id === id);
+  const lgClub = p.club ? season.leagues?.[p.club.league] : undefined;
+  const clubT = lgClub?.teams.find((t) => t.id === p.club!.team);
+  const clubLink = clubT ? <><a href={`#club-${clubT.id}`}>{clubT.name}</a> ({lgClub!.short})</> : null;
+  const where = team ? <>{clubLink && <>{clubLink} · </>}<a href="#roster" onClick={() => sessionSet("roster", team.id)}>{team.name}</a>{clubLink ? (p.contract ? " prospect" : " rights") : ""}</>
+    : p.teamId === "club" ? clubLink
+    : p.teamId === "fa" ? "Free agent" : p.teamId === "draft" ? <>{season.year} draft prospect{clubLink && <> · {clubLink}</>}</> : `Retired${p.retiredYear ? ` (${p.retiredYear})` : ""}`;
+  const minors = team && !p.club && (team.reserves ?? []).some((x) => x.id === id);
   /* eslint-disable react-hooks/exhaustive-deps */
   const log = useMemo(() => gameLog(season, id), [id, version]);
   const po = useMemo(() => (season.phase !== "regular" ? playerStats(season, true) : null), [version]);
@@ -345,6 +349,7 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
         </div>
       </div>
 
+      <ClubCareer ctx={ctx} p={p} />
       <Career ctx={ctx} id={id} />
       <GameLog ctx={ctx} log={log} goalie={!!p.goalie} />
     </>
@@ -352,6 +357,36 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
 }
 
 /** Contract, draft, awards and season-by-season career stats. */
+/** This season and past seasons outside the NHL (AHL, junior, college, Europe). */
+function ClubCareer({ ctx, p }: { ctx: Ctx; p: Player }) {
+  const { season } = ctx;
+  const lgs = season.leagues ?? {};
+  const cur = p.club ? lgs[p.club.league] : undefined;
+  const now = cur ? (p.goalie ? cur.goalies[p.id] : cur.skaters[p.id]) : undefined;
+  const rows = [...(p.clubCareer ?? [])];
+  if (!rows.length && !now) return null;
+  const nm = (lid: string, tid: string) => lgs[lid]?.teams.find((t) => t.id === tid)?.name ?? tid;
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <h3>Outside the NHL</h3>
+      <div className="scroll"><table>
+        <thead><tr><th className="l">Season</th><th className="l">League</th><th className="l">Team</th><th>GP</th>{p.goalie ? <><th>SV%</th><th>GAA</th></> : <><th>G</th><th>A</th><th>P</th><th>PIM</th></>}</tr></thead>
+        <tbody>
+          {rows.map((r, k) => (
+            <tr key={k}><td className="l">{seasonLabel(r.year)}</td><td className="l">{lgs[r.league]?.short ?? r.league}</td><td className="l">{nm(r.league, r.team)}</td><td>{r.gp}</td>
+              {p.goalie ? <><td>{r.sv !== undefined ? r.sv.toFixed(3).replace(/^0/, "") : "–"}</td><td>{r.gaa !== undefined ? r.gaa.toFixed(2) : "–"}</td></> : <><td>{r.g}</td><td>{r.a}</td><td><b>{r.pts}</b></td><td>{r.pim}</td></>}</tr>
+          ))}
+          {now && cur && (
+            <tr className="you"><td className="l">{seasonLabel(season.year)} (now)</td><td className="l">{cur.short}</td><td className="l">{nm(cur.id, now.team)}</td><td>{now.gp}</td>
+              {"sa" in now ? <><td>{now.sa ? (1 - now.ga / now.sa).toFixed(3).replace(/^0/, "") : "–"}</td><td>{now.toi ? ((now.ga * 3600) / now.toi).toFixed(2) : "–"}</td></>
+                : <><td>{now.g}</td><td>{now.a}</td><td><b>{now.pts}</b></td><td>{now.pim}</td></>}</tr>
+          )}
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
+
 /** A player from imported NHL history who isn't in the league (retired before it began). */
 export function HistoricPlayer({ ctx, id }: { ctx: Ctx; id: string }) {
   const rows = ctx.season.history.flatMap((h) => [...h.skaters, ...h.goalies].filter((x) => x.playerId === id));
