@@ -48,7 +48,7 @@ export function LeaguesHome({ ctx }: { ctx: Ctx }) {
       <div className="lggrid">{sim.map(card)}</div>
       <p className="note" style={{ marginTop: 20 }}>Season-level leagues: rosters and ratings are real where data exists; stats are produced at the end of each season.</p>
       <div className="lggrid">{lite.map(card)}</div>
-      <p className="note" style={{ marginTop: 24 }}>Data: AHL, OHL, WHL, QMJHL and USHL league stats (HockeyTech LeagueStat), College Hockey News, Liiga, PENNY DEL, and QuantHockey.com (KHL, CC BY-NC). Rosters and ratings start from the 2026-27 season; missing roster spots are filled with generated players.</p>
+      <p className="note" style={{ marginTop: 24 }}>Data: AHL, OHL, WHL, QMJHL and USHL league stats (HockeyTech LeagueStat), College Hockey News, Liiga, PENNY DEL, QuantHockey.com (KHL, CC BY-NC), and Tankathon's big board (draft rankings). Rosters and ratings start from the 2026-27 season; missing roster spots are filled with generated players.</p>
     </>
   );
 }

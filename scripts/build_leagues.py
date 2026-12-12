@@ -51,7 +51,10 @@ def fixenc(s):
         try:
             return s.encode("latin-1").decode("utf-8")
         except Exception:
-            return s
+            try:
+                return s.encode("cp1252").decode("utf-8")
+            except Exception:
+                return s
     return s
 
 def fixname(n):
@@ -404,13 +407,13 @@ for age, ps in by_age.items():
             p["pot"] = p["ovr"] + (1 if age <= 25 else 0)
 
 # ---------------------------------------------------------- individual ratings
-for p in players:
+def rate(p):
     L, m = p["ovr"], p["m"]
     if p["goalie"]:
         rb = clampR(L + noise(p["id"] + "rb", 6))
         gt = clampR((L - 0.2 * rb) / 0.8)
         p["ratings"] = {"goaltending": gt, "rebound": rb, "endurance": clampR(55 + 8 * (min(m["gp"], 60) / 40 - 0.6) + noise(p["id"] + "en", 6))}
-        continue
+        return
     isD = p["pos"] == "D"
     gp = max(1, m["gp"])
     r = gp / (gp + 12)
@@ -433,6 +436,9 @@ for p in players:
     rt["discipline"] = clampR(55 - (m["pim"] - 0.7) * 10 + noise(p["id"] + "di", 6))
     rt["endurance"] = clampR(L + noise(p["id"] + "en", 8))
     p["ratings"] = rt
+
+for p in players:
+    rate(p)
 
 # ------------------------------------------------------- link to the NHL import
 linked = {}
@@ -521,13 +527,69 @@ CLUBS = {
     "czech": ["HC Sparta Praha", "HC Oceláři Třinec", "HC Dynamo Pardubice", "HC Kometa Brno", "Bílí Tygři Liberec", "HC Vítkovice Ridera",
               "HC Motor České Budějovice", "HC Energie Karlovy Vary", "Mountfield HK", "HC Škoda Plzeň", "HC Verva Litvínov",
               "Rytíři Kladno", "HC Olomouc"],
-    "khl": ["Dinamo Minsk", "Neftekhimik Nizhnekamsk", "Barys Nur-Sultan", "Lada Togliatti", "Vityaz Podolsk"],
+    "khl": ["Dinamo Minsk", "Neftekhimik Nizhnekamsk", "Barys Nur-Sultan", "Lada Togliatti", "Vityaz Podolsk",
+            "Spartak Moskva", "Amur Khabarovsk", "Admiral Vladivostok", "Kunlun Red Star"],
 }
 for lid, names in CLUBS.items():
     have = {norm(t["name"]) for t in leagues[lid]["teams"]}
     for nme in names:
         if not any(norm(nme) == h or norm(nme) in h or h in norm(nme) for h in have):
             add_team(lid, nme, nme)
+
+# -------------------------------------------------- consensus draft rankings (Tankathon)
+# Scouts' consensus is blended into potential (60% consensus, 40% stats); ranked players the
+# data above doesn't have (mostly Europeans in junior/second-tier leagues) are added at the
+# nearest club the game has, with potential from their rank and a current level to match.
+CONS_LEAGUE = {"OHL": "ohl", "WHL": "whl", "QMJHL": "qmjhl", "NCAA": "ncaa", "USHL": "ushl", "KHL": "khl", "MHL": "khl",
+               "SHL": "shl", "HA": "shl", "U20 Nationell": "shl", "U18 Region": "shl", "NL": "nl", "SL": "nl", "DEL": "del",
+               "Czechia": "czech", "Czechia U20": "czech", "Slovak": "czech", "U20 SM-sarja": "liiga"}
+CONS_TEAM = {"USDP": "USA Hockey NTDP", "Chaika NN": "Torpedo Nizhny Novgorod", "MHK Spartak Moskva": "Spartak Moskva",
+             "Krasnaya Armiya": "CSKA Moskva", "SKA-1946": "SKA St. Petersburg", "GCK Lions": "ZSC Lions",
+             "MoDo Hockey": "Timrå IK", "Karlovy Vary": "HC Energie Karlovy Vary", "Liberec": "Bílí Tygři Liberec"}
+PRO = {"KHL", "SHL", "HA", "NL", "DEL", "Czechia", "SL"}
+
+def find_team(lid, tname):
+    t = norm(CONS_TEAM.get(tname, tname))
+    teams = leagues[lid]["teams"]
+    hit = next((x for x in teams if norm(x["name"]) == t), None) or next((x for x in teams if t in norm(x["name"]) or norm(x["name"]) in t), None)
+    return (hit or teams[int(h01(tname) * len(teams))])["id"]
+
+by_norm = defaultdict(list)
+for p in players:
+    by_norm[norm(fixname(p["name"]))].append(p)
+cons_matched = cons_added = cons_moved = 0
+for row in csv.DictReader(l for l in open(os.path.join(os.path.dirname(__file__), "..", "data", "manual", "consensus.csv"), encoding="utf-8") if not l.startswith("#")):
+    yr, rank = int(row["draft"]), int(row["rank"]) if row["rank"] else None
+    cons = 84 - 7 * math.log(rank) if rank else 72          # #1 84, #10 68, #32 60, #100 52; unranked 2028/29 notables 72
+    lid = CONS_LEAGUE[row["league"]]
+    by = int(row["birth"][:4])
+    cands = [c for c in by_norm.get(norm(row["name"]), []) if not c.get("birth") or abs(int(c["birth"][:4]) - by) <= 1]
+    if cands:
+        p = cands[0]
+        if not p.get("birth"):   # college players often have no birthdate in the stats feed
+            p["birth"] = f"{row['birth']}-15"
+            p["age"] = age_of(p["birth"])
+        p["pot"] = min(95, int(round(max(p["ovr"] + MIN_GROW.get(p["age"], 0), 0.6 * cons + 0.4 * p["pot"]))))
+        p["consensus"] = rank or 0
+        cons_matched += 1
+        if row["league"] in ("OHL", "WHL", "QMJHL", "NCAA", "USHL", "KHL", "SHL", "NL", "DEL", "Czechia"):
+            tid = find_team(lid, row["team"])
+            if tid != p["team"] or lid != p["league"]:
+                p["league"], p["team"] = lid, tid
+                cons_moved += 1
+        continue
+    birth = f"{row['birth']}-15"
+    pos = "G" if row["pos"] == "G" else "D" if row["pos"] in ("LD", "RD") else {"LW": "LW", "RW": "RW", "C": "C"}.get(row["pos"], ["C", "LW", "RW"][int(h01(row["name"]) * 3)])
+    age = age_of(birth)
+    p = {"id": f"cons-{norm(row['name'])}", "name": row["name"], "pos": pos, "goalie": pos == "G", "birth": birth, "age": age,
+         "league": lid, "team": find_team(lid, row["team"]), "m": {k: 0 for k in ("gp", "gpg", "apg", "ppg", "sog", "pm", "pim")},
+         "stat": {"gp": 0, "g": 0, "a": 0, "pts": 0}, "consensus": rank or 0}
+    p["ovr"] = int(round(0.52 * cons + (3 if row["league"] in PRO else 0) - 3 * (yr - 2027) + noise(p["id"] + "ovr", 2)))
+    p["pot"] = int(round(max(p["ovr"] + MIN_GROW.get(age, 0), cons + noise(p["id"] + "pot", 1.5))))
+    rate(p)
+    players.append(p)
+    cons_added += 1
+print(f"consensus: {cons_matched} matched, {cons_moved} moved to their current club, {cons_added} added")
 
 # ------------------------------------------------------------------- output
 out_players = []

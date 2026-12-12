@@ -66,6 +66,12 @@ ranking them against everyone their age in every league, on a draft-like curve (
 group ~80, 32nd ~60, 100th ~50); drafted players blend that with where they were picked. Unsigned
 draft rights from the last six NHL drafts are matched to players at their clubs.
 
+Scouting consensus: data/manual/consensus.csv holds Tankathon's big board (2027 top 100 and its
+2028/2029 lists, read Dec. 2026). Ranked players get 60% of their potential from their rank and 40%
+from their stats; ranked players the stat feeds don't cover (mostly Europeans in junior or
+second-tier leagues) are added at the nearest club the game has (MHL players at their KHL parent
+club, Swedish/Finnish/Czech U20 players at their club's top team). Replace the file to update.
+
 NHL teams' signed minor-leaguers play for the affiliate (CHL players under 20 go back to
 junior); drafted players keep playing for their junior, college or European club until
 signed. Each draft class is the real draft-eligible players (18 by Sept. 15) from every

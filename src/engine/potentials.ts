@@ -87,10 +87,13 @@ export const roomIn = (p: Player, k: string) => Math.max(0, (ensureRatingPot(p)[
  */
 export function scoutedRatingPot(p: Player, teamId: string, scoutRating: number): Record<string, number> {
   const caps = ensureRatingPot(p), cur = ratingsOf(p);
-  const sd = Math.max(1, (100 - scoutRating) / 7) * 1.8;
+  // mostly one shared misjudgment of the player (over- or under-rating him), plus a little per rating;
+  // a 50 scout is off by ~3.5 overall, an 80 by ~1.5
+  const sd = Math.max(0.5, (100 - scoutRating) / 12);
   const certainty = p.age >= 25 ? 0.25 : p.age >= 22 ? 0.6 : 1;
+  const common = hashNormal(`${p.id}${teamId}`);
   const out: Record<string, number> = {};
-  for (const k of ratingKeys(p)) out[k] = Math.max(cur[k]!, clampR(caps[k]! + hashNormal(`${p.id}${teamId}${k}`) * sd * certainty));
+  for (const k of ratingKeys(p)) out[k] = Math.max(cur[k]!, clampR(caps[k]! + (0.8 * common + 0.6 * hashNormal(`${p.id}${teamId}${k}`)) * sd * certainty));
   return out;
 }
 
