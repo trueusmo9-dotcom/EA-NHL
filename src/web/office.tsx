@@ -9,8 +9,7 @@ import {
   teamMode, tradeWindow, tryActivateLtir, userOfferSheet, waiverExempt,
   BONUS_LABEL, bonusChance, bonusEligibility, bonusText, CLAUSE_LABEL, CLAUSE_VALUE, clauseActive, clauseEligible, clauseStart, clauseText, yearsToUfa, maxBonuses,
   SCHEDULE_A_EACH, type Bonus, type BonusKind, type ClauseKind, type Terms,
-  type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team,
-} from "../engine/index.js";
+  type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team,, gmAggression, gmStyle } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { PLink, Rating, SortTable, type Col } from "./views";
@@ -471,7 +470,7 @@ export function Trades({ ctx }: { ctx: Ctx }) {
       {closed && <div className="banner">{closed}</div>}
       <Offers ctx={ctx} />
       <div className="bar">
-        <span className="note">{partner.abbrev} are {MODE_TEXT[teamMode(season, pid)]}</span>
+        <span className="note">{partner.abbrev} are {MODE_TEXT[teamMode(season, pid)]} · GM trade style: {gmStyle(gmAggression(season, pid))} ({gmAggression(season, pid)})</span>
         <label>Trade with <select value={pid} onChange={(e) => { setPid(e.target.value); setGet([]); setMsg(""); }}>
           {others.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>

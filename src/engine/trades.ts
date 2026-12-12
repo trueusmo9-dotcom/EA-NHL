@@ -6,10 +6,18 @@
 //   contender  — pays for proven players now, cares less about picks and prospects
 //   rebuilding — wants youth and picks, discounts veterans
 // That difference in needs is what makes AI teams trade with each other.
+//
+// AI-to-AI deals (aiTradeAttempt):
+//   buyers   — contenders (and, rarely, middling teams) chasing a proven player, paying with
+//              prospects and picks; how often depends on each GM's trade aggressiveness
+//   sellers  — rebuilding teams (and middling teams with depth to spare). Rebuilders protect
+//              their good young players and lean toward moving veterans; middling teams don't
+//              move their core. Nobody sells a player out of a contender.
+//   big deals — stars and big packages are risky, so most GMs walk away from them
 
 import { clauseActive, consentsToTrade } from "./clauses.js";
 import { overall } from "./ratings.js";
-import { askingSalary, playerValue, scoutedPotential } from "./players.js";
+import { askingSalary, hash01, playerValue, scoutedPotential } from "./players.js";
 import { addNews, dailyHooks, payroll, standings, type Season, type TradeOffer } from "./season.js";
 import { activeCount, contractYear, MAX_ACTIVE, nextPayroll, spendingLimit } from "./offseason.js";
 import { CONTRACT_LIMIT, contractCount } from "./rules.js";
@@ -197,24 +205,48 @@ function buildPackage(s: Season, payer: Team, valuer: string, target: number, rn
   return total >= target ? out : null;
 }
 
+/** Each GM's appetite for trades, 0-100 (fixed per team and league). */
+export function gmAggression(s: Season, teamId: string): number {
+  return Math.round(15 + 75 * hash01(`${s.seed}:gm:${teamId}`));
+}
+export function gmStyle(v: number) {
+  return v >= 70 ? "Aggressive" : v >= 50 ? "Active" : v >= 30 ? "Measured" : "Conservative";
+}
+
 /** One attempt at a deal between two AI teams: a buyer adds a proven player from a seller. */
 export function aiTradeAttempt(s: Season, rng: Rng): boolean {
   const ai = s.teams.filter((t) => t.id !== s.userTeamId);
-  const buyers = ai.filter((t) => teamMode(s, t.id) !== "rebuilding");
-  const buyer = rng.pick(buyers);
-  const sellers = ai.filter((t) => teamMode(s, t.id) !== "contender" && t.id !== buyer?.id);
-  const seller = sellers.length ? rng.pick(sellers) : undefined;
-  if (!buyer || !seller) return false;
+  const agg = (t: Team) => gmAggression(s, t.id) / 50;
+  // buyers: mostly contenders; middling teams only now and then. Aggressive GMs call more.
+  const buyerW = ai.map((t) => { const m = teamMode(s, t.id); return (m === "contender" ? 1 : m === "neutral" ? 0.2 : 0) * agg(t) ** 1.5; });
+  if (!buyerW.some((w) => w > 0)) return false;
+  const buyer = rng.weighted(ai, buyerW);
+  const sellerW = ai.map((t) => { const m = teamMode(s, t.id); return t.id === buyer.id ? 0 : (m === "rebuilding" ? 1 : m === "neutral" ? 0.35 : 0) * agg(t); });
+  if (!sellerW.some((w) => w > 0)) return false;
+  const seller = rng.weighted(ai, sellerW);
+  const sellerMode = teamMode(s, seller.id);
   const median = (t: Team, g: (p: Player) => boolean) => { const xs = t.players.filter(g).map(overall).sort((a, b) => a - b); return xs[Math.floor(xs.length / 2)] ?? 0; };
+  const core = new Set([...seller.players].sort((a, b) => overall(b) - overall(a)).slice(0, 3).map((p) => p.id));
   const targets = seller.players.filter((p) => !s.injuries[p.id] && p.age >= 24 && p.contract && p.contract.years > 0
     && overall(p) >= median(buyer, (x) => (x.position === "D") === (p.position === "D") && !!x.goalie === !!p.goalie) + 2
-    && !(p.goalie && seller.players.filter((x) => x.goalie).length <= 2));
+    && !(p.goalie && seller.players.filter((x) => x.goalie).length <= 2)
+    && !(sellerMode === "neutral" && core.has(p.id)));            // middling teams keep their core
   if (!targets.length) return false;
-  const target = rng.pick(targets);
+  // rebuilders keep their good young players (rarely move one) and lean toward veterans
+  const targetW = targets.map((p) => sellerMode === "rebuilding"
+    ? (p.age <= 25 ? 0.08 : p.age <= 27 ? 0.5 : p.age >= 30 ? 1.6 : 1)
+    : (core.has(p.id) ? 0 : 1));
+  if (!targetW.some((w) => w > 0)) return false;
+  const target = rng.weighted(targets, targetW);
+  // stars and big packages are risky: most GMs pass, the bold ones sometimes go for it
+  const leagueRank = s.teams.flatMap((t) => t.players).filter((p) => !p.goalie === !target.goalie && overall(p) > overall(target)).length;
+  const star = leagueRank < (target.goalie ? 6 : 40);
+  if (star && !rng.chance(0.12 * agg(buyer) * agg(seller))) return false;
   const want: Asset[] = [{ kind: "player", id: target.id }];
   const sellerWants = assetValue(s, seller.id, want[0]!, seller) * 1.05;
   const pack = buildPackage(s, buyer, seller.id, sellerWants, rng);
   if (!pack) return false;
+  if (pack.length >= 3 && !rng.chance(0.35 * agg(buyer))) return false;
   if (assetValue(s, buyer.id, want[0]!, seller) < sum(s, buyer.id, pack, buyer) * 0.95) return false;
   if (tradeConstraints(s, buyer.id, seller.id, pack, want)) return false;
   transfer(s, buyer.id, seller.id, pack, want);
@@ -268,7 +300,7 @@ function dailyTrading(s: Season, rng: Rng) {
   // about one AI-to-AI trade a week in season (the slider scales it)
   const rate = s.settings?.aiTradeRate ?? 1;
   const deadlineRush = s.tradeDeadlineDay - s.currentDay <= 14 ? 1 : 0;
-  if (rng.chance(Math.min(0.95, rate / 6))) for (let i = 0; i < 10 && !aiTradeAttempt(s, rng); i++);
+  if (rng.chance(Math.min(0.95, rate / 6))) for (let i = 0; i < 25 && !aiTradeAttempt(s, rng); i++);
   const offerRate = (s.settings?.aiOfferRate ?? 1) * (0.35 + (deadlineRush ? 0.25 : 0));
   if ((s.offers ?? []).length < 3 && rng.chance(Math.min(0.9, offerRate))) {
     const o = makeOfferToUser(s, rng);
@@ -286,7 +318,7 @@ export function offseasonTrading(s: Season, salt: number, weeks = 2) {
   s.offers = [];
   const rate = s.settings?.aiTradeRate ?? 1;
   const target = Math.round(2 * weeks * rate * (0.8 + rng.next() * 0.4));
-  for (let done = 0, tries = 0; done < target && tries < target * 10; tries++) if (aiTradeAttempt(s, rng)) done++;
+  for (let done = 0, tries = 0; done < target && tries < target * 25; tries++) if (aiTradeAttempt(s, rng)) done++;
   if (rng.chance(Math.min(0.95, 0.6 * (s.settings?.aiOfferRate ?? 1)))) {
     const o = makeOfferToUser(s, rng);
     if (o) { (s.offers ??= []).push(o); addNews(s, `Trade offer from ${teamOf(s, o.teamId).name}: ${o.note}`, "trade", s.userTeamId); }
