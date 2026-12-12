@@ -242,3 +242,18 @@ td select { min-height: 36px; background: var(--bg); color: var(--ink); border: 
 
 .capcard .kf { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) }
 .capcard .kf b { font-size: 26px }
+
+/* League settings, rankings, offers */
+.setlist .slider { display: grid; gap: 4px; margin-bottom: 10px; max-width: 560px }
+.setlist .slider label { display: flex; justify-content: space-between; gap: 12px }
+.setlist .slider label span { font-variant-numeric: tabular-nums; color: var(--muted, #667) }
+.setlist .slider input[type=range] { width: 100% }
+.setlist .slider .note { margin: 0 }
+td.neg { color: var(--red) }
+td.hot { color: #1b8a3a; font-weight: 700 }
+tr.me td { background: color-mix(in srgb, var(--line) 60%, transparent) }
+.card.alert { border-left: 4px solid #d89b00; margin-bottom: 12px }
+.card.alert .acts { margin-top: 8px; display: inline-flex }
+.offercols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px }
+.offercols ul { margin: 4px 0 0; padding-left: 18px }
+@media (max-width: 640px) { .offercols { grid-template-columns: 1fr } }

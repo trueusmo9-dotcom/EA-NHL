@@ -227,7 +227,7 @@ export function makeOfferToUser(s: Season, rng: Rng): TradeOffer | null {
   if (tradeConstraints(s, them.id, me.id, pack, want, me.id)) return null;
   const why = mode === "contender" ? `${them.abbrev} are pushing for a playoff run and want ${target.name}.`
     : mode === "rebuilding" ? `${them.abbrev} are rebuilding and like ${target.name}'s upside.` : `${them.abbrev} have been asking about ${target.name}.`;
-  return { id: `o${s.year}-${s.currentDay}-${rng.int(0, 1e6)}`, teamId: them.id, give: pack, get: want, expires: inSeason(s) ? s.currentDay + 4 : -1, note: why };
+  return { id: `o${s.year}-${s.currentDay}-${rng.int(0, 1e6)}`, teamId: them.id, give: pack, get: want, expires: inSeason(s) ? s.currentDay + 10 : -1, note: why };
 }
 
 export function acceptOffer(s: Season, id: string): string | null {

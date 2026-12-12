@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  dayDate, finishDraft, finishFreeAgency, finishResigning, playerStats, ROUND_NAMES, simDay, simDraft,
+  dayDate, finishDraft, finishFreeAgency, finishResigning, offseasonTrading, playerStats, ROUND_NAMES, simDay, simDraft,
   standings, startNewSeason, startOffseason,
   type Player, type Season, type StoredGame, type Team,
 } from "../engine/index.js";
@@ -10,6 +10,7 @@ import { PlayerPage, Stats } from "./stats";
 import { Lines } from "./lines";
 import { Contracts, Draft, FreeAgents, Staff, Trades } from "./office";
 import { History, Records, SeasonPage } from "./history";
+import { Rankings, Settings } from "./league";
 
 export interface Ctx {
   season: Season;
@@ -31,13 +32,14 @@ const NAV: [string, string, string[]][] = [
   ["schedule", "Schedule", ["schedule"]],
   ["playoffs", "Playoffs", ["playoffs"]],
   ["lines", "Team", ["lines", "roster", "contracts", "staff"]],
-  ["stats", "Stats", ["stats", "leaders"]],
+  ["stats", "Stats", ["stats", "leaders", "rankings"]],
   ["trades", "Front office", ["trades", "freeagents", "draft"]],
-  ["history", "History", ["history", "records"]],
+  ["history", "League", ["history", "records", "settings"]],
 ];
 const SUB: Record<string, string> = {
   lines: "Lines", roster: "Roster", contracts: "Contracts", staff: "Staff", stats: "Stats", leaders: "Leaders",
   trades: "Trades", freeagents: "Free agents", draft: "Draft", history: "Seasons", records: "Records",
+  settings: "Settings", rankings: "Rankings",
 };
 
 const readHash = () => location.hash.replace(/^#/, "") || "home";
@@ -65,6 +67,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   const [newOpen, setNewOpen] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [used, setUsed] = useState<number | null>(null);
+  const [err, setErr] = useState("");
   const stop = useRef(false);
 
   useEffect(() => {
@@ -108,8 +111,15 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
   async function step(fn: () => void | Promise<void>, to?: string) {
     if (busy) return;
     setBusy(true);
+    setErr("");
     await tick();
-    await fn();
+    try {
+      await fn();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+      return;
+    }
     await commit();
     setBusy(false);
     if (to) go(to);
@@ -146,13 +156,14 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
         const archive = startOffseason(season);
         await saveArchive(season, archive);
         await compressOldGames(season);
+        offseasonTrading(season, 1);
       }, "draft")}>Start off-season</button>
     : phase === "draft" ? <>
         {d && d.current < d.order.length && !userOnClock && <button onClick={() => step(() => simDraft(season), "draft")}>Sim to my pick</button>}
         {userOnClock && <button onClick={() => go("draft")}>You're on the clock</button>}
-        <button onClick={() => step(() => finishDraft(season), "contracts")}>{d && d.current < d.order.length ? "Auto-finish draft" : "Continue to re-signing"}</button>
+        <button onClick={() => step(() => { finishDraft(season); offseasonTrading(season, 2); }, "contracts")}>{d && d.current < d.order.length ? "Auto-finish draft" : "Continue to re-signing"}</button>
       </>
-    : phase === "resign" ? <button onClick={() => step(() => finishResigning(season), "freeagents")}>Continue to free agency</button>
+    : phase === "resign" ? <button onClick={() => step(() => { finishResigning(season); offseasonTrading(season, 3); }, "freeagents")}>Continue to free agency</button>
     : phase === "freeagency" ? <button onClick={() => step(() => finishFreeAgency(season), "home")}>Finish free agency</button>
     : <button onClick={() => step(() => startNewSeason(season), "home")}>Start the {next} season</button>;
 
@@ -171,6 +182,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
     roster: <Roster ctx={ctx} />, lines: <Lines ctx={ctx} commit={commit} />, contracts: <Contracts ctx={ctx} />,
     staff: <Staff ctx={ctx} />, stats: <Stats ctx={ctx} />, leaders: <Leaders ctx={ctx} />, trades: <Trades ctx={ctx} />,
     freeagents: <FreeAgents ctx={ctx} />, draft: <Draft ctx={ctx} />, history: <History ctx={ctx} />, records: <Records ctx={ctx} />,
+    settings: <Settings ctx={ctx} />, rankings: <Rankings ctx={ctx} />,
   } as Record<string, JSX.Element>)[route] ?? <Home ctx={ctx} />;
 
   return (
@@ -197,6 +209,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
       )}
       <main>
         {saveFailed && <div className="banner">This browser isn't saving the league, so it will reset if you reload the page.</div>}
+        {err && <div className="banner">{err} <a href="#contracts" style={{ color: "#fff" }}>Go to Contracts</a></div>}
         {view}
         <p className="note foot">
           Saved in this browser{used !== null ? ` · ${(used / 1048576).toFixed(1)} MB used` : ""} · {season.history.length} past season{season.history.length === 1 ? "" : "s"} · box scores kept for 5 seasons (record games forever)

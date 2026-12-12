@@ -35,7 +35,7 @@ export const REAL_CAPS: CapTable = {
 };
 
 /** CBA minimum salary schedule (2026-27 through 2029-30); after that it rises with the cap. */
-const MIN_SALARY: Record<number, number> = { 2027: 0.85, 2028: 0.9, 2029: 0.95, 2030: 1.0 };
+const MIN_SALARY: Record<number, number> = { 2026: 0.775, 2027: 0.85, 2028: 0.9, 2029: 0.95, 2030: 1.0 };
 
 let active: CapTable = { ...REAL_CAPS };
 export function useCapTable(t: CapTable) { active = t; }

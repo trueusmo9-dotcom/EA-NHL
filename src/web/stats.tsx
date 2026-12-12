@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  dayDate, gameLog, overall, playerStats, scoutedPotential, teamTotals,
+  dayDate, gameLog, isUFA, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
   type GoalieSeason, type SkaterSeason, type TeamTotals,
 } from "../engine/index.js";
 import { seasonLabel } from "./App";
@@ -19,7 +19,7 @@ const num = (x: number, digits = 1) => x.toFixed(digits);
 type Group = "skaters" | "goalies" | "teams";
 type SkView = "scoring" | "advanced" | "physical" | "icetime";
 
-function Seg<T extends string>({ value, set, opts }: { value: T; set: (v: T) => void; opts: [T, string][] }) {
+export function Seg<T extends string>({ value, set, opts }: { value: T; set: (v: T) => void; opts: [T, string][] }) {
   return (
     <span className="seg">
       {opts.map(([v, label]) => <button key={v} className={value === v ? "on" : ""} onClick={() => set(v)}>{label}</button>)}
@@ -87,6 +87,9 @@ function SkaterStats({ ctx, rows }: { ctx: Ctx; rows: SkaterSeason[] }) {
     { key: "gp", label: "GP", get: (r) => r.gp },
   ];
   const icf = (r: SkaterSeason) => r.sog + r.missed + r.blockedShots;
+  const lgCA = useMemo(() => leagueCA60(rows), [rows]);
+  const vcache = useMemo(() => new Map<string, { off: number; def: number }>(), [rows]);
+  const val = (r: SkaterSeason) => { let v = vcache.get(r.playerId); if (!v) { v = valueMetrics(r, lgCA); vcache.set(r.playerId, v); } return v; };
   const views: Record<SkView, Col<SkaterSeason>[]> = {
     scoring: [
       { key: "g", label: "G", get: (r) => r.g },
@@ -105,6 +108,8 @@ function SkaterStats({ ctx, rows }: { ctx: Ctx; rows: SkaterSeason[] }) {
       { key: "ppgp", label: "P/GP", get: (r) => r.pts / r.gp, show: (r) => per(r.pts, r.gp, 2) },
     ],
     advanced: [
+      { key: "off", label: "OFF", get: (r) => val(r).off, show: (r) => num(val(r).off) },
+      { key: "def", label: "DEF", get: (r) => val(r).def, show: (r) => signed(Number(num(val(r).def))) },
       { key: "cf", label: "CF", get: (r) => r.cf },
       { key: "ca", label: "CA", get: (r) => r.ca },
       { key: "cfp", label: "CF%", get: (r) => (r.cf + r.ca ? r.cf / (r.cf + r.ca) : 0), show: (r) => pctOf(r.cf, r.ca) },
@@ -160,7 +165,7 @@ function SkaterStats({ ctx, rows }: { ctx: Ctx; rows: SkaterSeason[] }) {
         </select>
         <input className="search" type="search" placeholder="Search players" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
       </div>
-      <p className="note">{filtered.length} skaters. {view === "advanced" ? "CF/CA are on-ice shot attempts at 5-on-5. ixG = expected goals from the player's own shots on goal, so G−ixG shows finishing above or below expectation." : view === "icetime" ? "EV, PP and SH are even-strength, power-play and shorthanded ice time per game." : "Click a column to sort, a name for the player's profile."}</p>
+      <p className="note">{filtered.length} skaters. {view === "advanced" ? "OFF and DEF are offensive and defensive value in rough goals added (they drive player rankings and salary asks). CF/CA are on-ice shot attempts at 5-on-5. ixG = expected goals from the player's own shots on goal, so G−ixG shows finishing above or below expectation." : view === "icetime" ? "EV, PP and SH are even-strength, power-play and shorthanded ice time per game." : "Click a column to sort, a name for the player's profile."}</p>
       <SortTable key={view} rows={filtered} cols={[...base, ...views[view]]} initial={initial[view]} rowKey={(r) => r.playerId}
         rowClass={(r) => (r.teamId === season.userTeamId ? "you" : "")} limit={all ? undefined : 100} />
       {!all && filtered.length > 100 && <button style={{ marginTop: 10 }} onClick={() => setAll(true)}>Show all {filtered.length}</button>}
@@ -292,6 +297,23 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
           <p className="note" style={{ marginBottom: 0 }}>50 is an average NHL regular.</p>
         </div>
         {p.goalie ? <GoalieSummary ctx={ctx} id={id} po={po} /> : <SkaterSummary ctx={ctx} id={id} po={po} />}
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h3>Contract &amp; market</h3>
+        <KeyFigures items={[
+          ["Contract", p.contract ? `$${p.contract.salary.toFixed(2)}M × ${p.contract.years} yr${p.contract.elc ? " (ELC)" : ""}` : "None"],
+          ["Status", season.rfa?.[id] ? `RFA${season.rfa[id]!.qualified ? `, qualified $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : p.contract && p.contract.years > 1 ? "Signed" : isUFA(season, p) ? "UFA when it expires" : "RFA when it expires"],
+          ["Waivers", waiverExempt(season, p, ctx.stats.skaters.get(id)?.gp ?? ctx.stats.goalies.get(id)?.gp ?? 0) ? "Exempt" : "Required"],
+          ["Market rank", p.market?.rank ? `#${p.market.rank}` : "–"],
+          ["Fame", p.fame !== undefined ? Math.round(p.fame) : "–"],
+          ...(p.market ? [
+            [p.goalie ? "GSAx (2 seasons)" : "Value OFF / DEF", p.goalie ? p.market.def.toFixed(1) : `${p.market.off.toFixed(1)} / ${p.market.def.toFixed(1)}`] as [string, ReactNode],
+            ["Rating · perf · fame", `${p.market.ratingZ.toFixed(2)} · ${p.market.perfZ.toFixed(2)} · ${p.market.fameZ.toFixed(2)}`] as [string, ReactNode],
+          ] : []),
+          ...(season.ltir?.[id] ? [["LTIR relief", `$${season.ltir[id]!.relief.toFixed(2)}M`] as [string, ReactNode]] : []),
+        ]} />
+        <p className="note" style={{ marginBottom: 0 }}>Rating, performance and fame are standard scores (0 = league average). They set his market rank and his asking price.</p>
       </div>
 
       <Career ctx={ctx} id={id} />

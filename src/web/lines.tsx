@@ -221,6 +221,36 @@ export function Lines({ ctx, commit }: { ctx: Ctx; commit: () => void }) {
             <option value="starter">Ride the starter unless injured</option>
           </select>
         </label>
+        <label>Style
+          <select value={settings.style ?? "balanced"} onChange={(e) => save({ style: e.target.value as TeamSettings["style"] }, "Team style updated.")}>
+            <option value="defensive">Defensive: fewer chances both ways</option>
+            <option value="balanced">Balanced</option>
+            <option value="offensive">Offensive: more chances both ways</option>
+          </select>
+        </label>
+        <label>Forecheck
+          <select value={settings.forecheck ?? "normal"} onChange={(e) => save({ forecheck: e.target.value as TeamSettings["forecheck"] }, "Forecheck updated.")}>
+            <option value="passive">Passive: sit back, fewer odd-man rushes, less tiring</option>
+            <option value="normal">Normal</option>
+            <option value="aggressive">Aggressive: more takeaways and pressure, more rushes against, more tiring</option>
+          </select>
+        </label>
+        <label>Physicality
+          <select value={settings.physicality ?? "normal"} onChange={(e) => save({ physicality: e.target.value as TeamSettings["physicality"] }, "Physicality updated.")}>
+            <option value="low">Low: stay out of the box</option>
+            <option value="normal">Normal</option>
+            <option value="high">High: more hits and opponent turnovers, more penalties</option>
+          </select>
+        </label>
+        <label className="chk">
+          <input type="checkbox" checked={settings.matchLines ?? true} onChange={(e) => save({ matchLines: e.target.checked }, e.target.checked ? "Line matching on." : "Line matching off.")} />
+          Match a line against their top line
+        </label>
+        {(settings.matchLines ?? true) && <label>Matching line
+          <select value={settings.matchLine ?? 2} onChange={(e) => save({ matchLine: Number(e.target.value) }, "Matching line updated.")}>
+            {[1, 2, 3, 4].map((n) => <option key={n} value={n - 1}>Line {n}{n === 3 ? " (checking line)" : ""}</option>)}
+          </select>
+        </label>}
         <p className="note" style={{ margin: 0 }}>
           {settings.autoLines
             ? "Auto lines are on, so the coach rebuilds lines before each game. Editing any slot below turns this off."

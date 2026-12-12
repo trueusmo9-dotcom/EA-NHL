@@ -9,7 +9,7 @@
 // Storage can be missing (private windows, blocked storage): every call is guarded
 // and the game keeps running in memory.
 
-import { newSeason, recordGameIds, type Season, type SeasonArchive, type StoredGame } from "../engine/index.js";
+import { newSeason, recordGameIds, useCapTable, type LeagueSettings, type Season, type SeasonArchive, type StoredGame } from "../engine/index.js";
 
 const DB_NAME = "eanhl";
 const DB_VERSION = 2;
@@ -50,7 +50,8 @@ export async function loadSeason(): Promise<Season | null> {
     const d = await db();
     const tx = d.transaction(["league", "games", "history"], "readonly");
     const meta = await result(tx.objectStore("league").get("current")) as Season | undefined;
-    if (!meta || meta.version !== 4) return null;
+    if (!meta || meta.version !== 5) return null;
+    useCapTable(meta.caps);
     const lid = leagueId(meta);
     const keys = await result(tx.objectStore("games").index("league").getAllKeys(lid)) as string[];
     const prefix = `${lid}:${meta.year}-`;
@@ -154,6 +155,6 @@ export async function storageUsed(): Promise<number | null> {
   try { return (await navigator.storage?.estimate?.())?.usage ?? null; } catch { return null; }
 }
 
-export function freshSeason(userTeamId?: string, seed = Math.floor(Math.random() * 1e9)): Season {
-  return newSeason(seed, userTeamId);
+export function freshSeason(userTeamId?: string, seed = Math.floor(Math.random() * 1e9), settings?: LeagueSettings): Season {
+  return newSeason(seed, userTeamId, undefined, settings);
 }

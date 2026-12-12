@@ -2,10 +2,12 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  capFor, capRoom, contractYear, draftPlayer, draftScore, evaluateTrade, executeTrade, expiring, faAsk, hireStaff,
-  MAX_ACTIVE, moveRoster, nextPayroll, offerContract, overall, payroll, releasePlayer, resignAsk, resignPlayer,
-  ROLE_NAMES, scoutedPotential, activeCount, STAFF_BUDGET, staffCost, tradeWindow,
-  type Asset, type DraftPick, type Player, type Staff as StaffT, type StaffRole, type Team,
+  acceptOffer, arbitrationEligible, capFor, capRoom, compLabel, contractCount, CONTRACT_LIMIT, contractYear, declineOffer,
+  draftPlayer, draftScore, evaluateTrade, executeTrade, expiring, faAsk, hireStaff, isUFA, ltirRelief,
+  MAX_ACTIVE, moveRoster, nextPayroll, offerContract, offerSheetComp, overall, payroll, releasePlayer, resignAsk, resignPlayer,
+  resolveOfferSheet, ROLE_NAMES, scoutedPotential, activeCount, setQualified, spendingLimit, STAFF_BUDGET, staffCost,
+  teamMode, tradeWindow, tryActivateLtir, userOfferSheet, waiverExempt,
+  type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
@@ -28,16 +30,21 @@ function Msg({ text }: { text: string }) {
 function CapBar({ ctx, team }: { ctx: Ctx; team: Team }) {
   const { ceiling, floor } = capFor(contractYear(ctx.season));
   const pay = inSeason(ctx) ? payroll(team) : nextPayroll(team);
-  const pct = Math.min(100, (pay / ceiling) * 100);
+  const limit = spendingLimit(ctx.season, team);
+  const relief = inSeason(ctx) ? ltirRelief(ctx.season, team.id) : 0;
+  const pct = Math.min(100, (pay / Math.max(ceiling, limit)) * 100);
+  const contracts = contractCount(team);
   return (
     <div className="card capcard">
       <div className="kf">
         <div><b>{money(pay)}</b><span>Payroll {inSeason(ctx) ? "this season" : `for ${seasonLabel(contractYear(ctx.season))}`}</span></div>
-        <div><b style={{ color: ceiling - pay < 0 ? "var(--red)" : undefined }}>{money(ceiling - pay)}</b><span>Cap space</span></div>
+        <div><b style={{ color: limit - pay < 0 ? "var(--red)" : undefined }}>{money(limit - pay)}</b><span>{relief > 0 ? `Cap space incl. ${money(relief)} LTIR relief` : inSeason(ctx) ? "Cap space" : "Space (10% summer overage allowed)"}</span></div>
         <div><b>{money(ceiling)}</b><span>Ceiling (floor {money(floor)})</span></div>
+        <div><b style={{ color: contracts > CONTRACT_LIMIT ? "var(--red)" : undefined }}>{contracts}/{CONTRACT_LIMIT}</b><span>Contracts</span></div>
         <div><b>{activeCount(ctx.season, team)}/{MAX_ACTIVE}</b><span>Active roster{team.players.length > activeCount(ctx.season, team) ? ` (+${team.players.length - activeCount(ctx.season, team)} on IR)` : ""}</span></div>
       </div>
       <div className="capline" aria-hidden="true"><span style={{ width: `${pct}%` }} /><i style={{ left: `${(floor / ceiling) * 100}%` }} /></div>
+      {!inSeason(ctx) && pay > ceiling && <p className="note" style={{ margin: "6px 0 0", color: "var(--red)" }}>You're {money(pay - ceiling)} over next season's cap. That's allowed in the summer, but you must be under it by opening night.</p>}
       {(team.deadCap ?? []).length > 0 && <p className="note" style={{ margin: "6px 0 0" }}>Dead cap: {team.deadCap!.map((d) => `${d.playerName} ${money(d.amount)} × ${d.years} yr`).join(" · ")}</p>}
     </div>
   );
@@ -49,14 +56,25 @@ export function Contracts({ ctx }: { ctx: Ctx }) {
   const { season } = ctx;
   const { team, pot } = useUser(ctx);
   const [msg, setMsg] = useState("");
-  const [yrs, setYrs] = useState<Record<string, number>>({});
+  const [terms, setTerms] = useState<Record<string, { salary: number; years: number }>>({});
+  const [talk, setTalk] = useState<Record<string, NegotiationResult>>({});
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const act = async (fn: () => string | null, ok: string) => {
     const err = fn();
     setMsg(err ?? ok);
     if (!err) await ctx.commit();
   };
-  const exp = season.phase === "resign" ? expiring(team) : [];
+  const exp = ["resign", "freeagency"].includes(season.phase) ? expiring(team) : [];
+  const negotiate = async (p: Player, salary: number, years: number) => {
+    const r = resignPlayer(season, team.id, p.id, salary, years);
+    setTalk({ ...talk, [p.id]: r });
+    setMsg(r.message);
+    if (r.counter) setTerms({ ...terms, [p.id]: { ...r.counter } });
+    if (r.ok) await ctx.commit();
+  };
+  const sheets = (season.offerSheets ?? []).filter((x) => x.teamId === team.id);
+  const myLtir = Object.entries(season.ltir ?? {}).filter(([, x]) => x.teamId === team.id);
+  const findP = (id: string) => [...team.players, ...(team.reserves ?? [])].find((p) => p.id === id);
   const expIds = new Set(exp.map((p) => p.id));
 
   const cols = (minors: boolean): Col<Player>[] => [
@@ -67,6 +85,7 @@ export function Contracts({ ctx }: { ctx: Ctx }) {
     { key: "pot", label: "POT", get: pot, show: (p) => <Rating v={pot(p)} /> },
     { key: "sal", label: "Salary", get: (p) => p.contract?.salary ?? 0, show: (p) => (p.contract ? money(p.contract.salary) : <span className="note">Unsigned pick</span>) },
     { key: "yrs", label: "Years", get: (p) => p.contract?.years ?? 0, show: (p) => (p.contract ? (p.contract.years <= 0 ? "Expired" : p.contract.years) : "–") },
+    ...(minors ? [] : [{ key: "wv", label: "Waivers", l: true, get: (p: Player) => (waiverExempt(season, p, ctx.stats.skaters.get(p.id)?.gp ?? ctx.stats.goalies.get(p.id)?.gp ?? 0) ? 0 : 1), show: (p: Player) => (waiverExempt(season, p, ctx.stats.skaters.get(p.id)?.gp ?? ctx.stats.goalies.get(p.id)?.gp ?? 0) ? <span className="note">Exempt</span> : "Required") }]),
     {
       key: "act", label: "", get: () => 0, show: (p) => (
         <span className="acts">
@@ -75,7 +94,7 @@ export function Contracts({ ctx }: { ctx: Ctx }) {
             : <button onClick={() => act(() => moveRoster(season, p.id, false), `${p.name} sent to the minors.`)}>Send down</button>}
           {p.contract && (confirmId === p.id
             ? <button className="danger" onClick={() => { setConfirmId(null); act(() => releasePlayer(season, p.id), `${p.name} released.`); }}>Confirm release</button>
-            : <button onClick={() => { setConfirmId(p.id); setMsg(`Releasing ${p.name}${p.contract!.years > 0 && team.players.includes(p) ? ` leaves ${money(p.contract!.salary / 3)} of dead cap for ${p.contract!.years * 2} years` : ""}. Click Confirm release to go ahead.`); }}>Release</button>)}
+            : <button onClick={() => { setConfirmId(p.id); setMsg(`Releasing ${p.name}${p.contract!.years > 0 && team.players.includes(p) ? ` leaves ${money(p.contract!.salary * (p.age < 26 ? 1 / 3 : 2 / 3) / 2)} of dead cap a year for ${p.contract!.years * 2} years` : ""}. Click Confirm release to go ahead.`); }}>Release</button>)}
         </span>
       ),
     },
@@ -87,36 +106,91 @@ export function Contracts({ ctx }: { ctx: Ctx }) {
       <CapBar ctx={ctx} team={team} />
       <Msg text={msg} />
 
-      {season.phase === "resign" && (
+      {sheets.map((sh) => {
+        const p = findP(sh.playerId);
+        const bidder = ctx.teams.get(sh.fromTeamId)!;
+        if (!p) return null;
+        return (
+          <div key={sh.playerId} className="card alert">
+            <b>Offer sheet: {bidder.name} signed {p.name} ({overall(p)} OVR) to {money(sh.salary)} × {sh.years}.</b>
+            <p className="note">Match to keep him at those terms, or let him go and receive {compLabel(sh.comp)}. Cap space if you match: {money(capRoom(season, team) - sh.salary)}.</p>
+            <span className="acts">
+              <button className="go" disabled={capRoom(season, team) < sh.salary} onClick={() => act(() => { resolveOfferSheet(season, sh, true); return null; }, `You matched. ${p.name} stays.`)}>Match</button>
+              <button onClick={() => act(() => { resolveOfferSheet(season, sh, false); return null; }, `${p.name} leaves for ${bidder.abbrev}; you get ${compLabel(sh.comp)}.`)}>Take the picks</button>
+            </span>
+          </div>
+        );
+      })}
+
+      {exp.length > 0 && (
         <section className="card" style={{ marginBottom: 20 }}>
-          <h3>Re-sign your players</h3>
-          <p className="note">Their contracts have expired. Re-sign them now or they become free agents when you continue. Asking prices are for next season.</p>
-          {exp.length ? (
-            <div className="scroll"><table>
-              <thead><tr><th className="l">Player</th><th>Age</th><th>OVR</th><th>POT</th><th>Asks</th><th>Years</th><th></th></tr></thead>
-              <tbody>{exp.map((p) => {
-                const ask = resignAsk(season, p);
-                const y = yrs[p.id] ?? ask.years;
-                return (
-                  <tr key={p.id}>
-                    <td className="l"><PLink id={p.id} name={p.name} /> <span className="note">{p.position}</span></td>
-                    <td>{p.age}</td><td><Rating v={overall(p)} /></td><td><Rating v={pot(p)} /></td><td>{money(ask.salary)}</td>
-                    <td><select value={y} onChange={(e) => setYrs({ ...yrs, [p.id]: Number(e.target.value) })} aria-label={`Years for ${p.name}`}>
-                      {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select></td>
-                    <td><button onClick={() => act(() => resignPlayer(season, team.id, p.id, y), `${p.name} re-signed for ${y} year${y > 1 ? "s" : ""}.`)}>Re-sign</button></td>
-                  </tr>
-                );
-              })}</tbody>
-            </table></div>
-          ) : <p className="note">Nobody left to re-sign.</p>}
+          <h3>{season.phase === "resign" ? "Re-sign your players" : "Unsigned restricted free agents"}</h3>
+          <p className="note">
+            {season.phase === "resign"
+              ? "UFAs (27+, or 7 pro seasons) walk if you don't re-sign them. For RFAs, tick Qualify to keep their rights with a qualifying offer; unsigned qualified RFAs can get offer sheets from other teams, and at the end of free agency take the QO or, if eligible, an arbitration award."
+              : "These RFAs are still yours. Sign them before the season or they take the qualifying offer (or an arbitration award)."}
+            {" "}Make an offer: within about 3% of what he wants he signs, otherwise he counters. Lowball him three times and he stops talking.
+          </p>
+          <div className="scroll"><table>
+            <thead><tr><th className="l">Player</th><th>Age</th><th>OVR</th><th>Status</th><th>Wants</th><th>Your offer ($M)</th><th>Years</th><th></th><th className="l">Response</th></tr></thead>
+            <tbody>{exp.map((p) => {
+              const ask = resignAsk(season, p);
+              const t = terms[p.id] ?? { salary: ask.salary, years: ask.years };
+              const rfa = season.rfa?.[p.id];
+              const r = talk[p.id];
+              return (
+                <tr key={p.id}>
+                  <td className="l"><PLink id={p.id} name={p.name} /> <span className="note">{p.position}</span></td>
+                  <td>{p.age}</td><td><Rating v={overall(p)} /></td>
+                  <td>{rfa
+                    ? <label className="note" title={`Qualifying offer: ${money(rfa.qo)} for 1 year`}>
+                        RFA{arbitrationEligible(season, p) ? " · arb" : ""}{" "}
+                        {season.phase === "resign" ? <><input type="checkbox" checked={rfa.qualified} onChange={async (e) => { setQualified(season, p.id, e.target.checked); await ctx.commit(); }} /> Qualify ({money(rfa.qo)})</> : `QO ${money(rfa.qo)}`}
+                      </label>
+                    : <span className="tag">{isUFA(season, p) ? "UFA" : "RFA"}</span>}</td>
+                  <td>{money(ask.salary)} × {ask.years}</td>
+                  <td><input type="number" step="0.05" min={capFor(contractYear(season)).min} style={{ width: 80 }} value={t.salary} aria-label={`Salary offer for ${p.name}`}
+                    onChange={(e) => setTerms({ ...terms, [p.id]: { ...t, salary: Number(e.target.value) } })} /></td>
+                  <td><select value={t.years} onChange={(e) => setTerms({ ...terms, [p.id]: { ...t, years: Number(e.target.value) } })} aria-label={`Years for ${p.name}`}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select></td>
+                  <td><span className="acts">
+                    <button disabled={r?.walked} onClick={() => negotiate(p, t.salary, t.years)}>Offer</button>
+                    {r?.counter && !r.ok && <button className="go" onClick={() => negotiate(p, r.counter!.salary, r.counter!.years)}>Accept counter</button>}
+                  </span></td>
+                  <td className="l note" style={{ maxWidth: 260 }}>{r ? r.message : ""}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        </section>
+      )}
+
+      {myLtir.length > 0 && (
+        <section className="card" style={{ marginBottom: 20 }}>
+          <h3>Long-term injured reserve</h3>
+          <p className="note">Players out 10+ games and 24+ days. Relief lets you spend past the cap by his cap hit (capped at the league-average salary unless he's out for the season) minus the space you had when he went on. To activate a healed player you must be cap-compliant without his relief.</p>
+          <table><thead><tr><th className="l">Player</th><th>Cap hit</th><th>Relief</th><th className="l">Status</th><th></th></tr></thead>
+            <tbody>{myLtir.map(([id, x]) => {
+              const p = findP(id);
+              const inj = season.injuries[id];
+              return (
+                <tr key={id}>
+                  <td className="l">{p ? <PLink id={id} name={p.name} /> : id}</td>
+                  <td>{p?.contract ? money(p.contract.salary) : "–"}</td><td>{money(x.relief)}</td>
+                  <td className="l">{inj ? `Out ~${inj.daysLeft} days${x.full ? " (season)" : ""}` : <span style={{ color: "var(--red)" }}>Healthy: clear {money(Math.max(0, payroll(team) - (spendingLimit(season, team) - x.relief)))} to activate</span>}</td>
+                  <td>{!inj && <button onClick={() => act(() => { tryActivateLtir(season); return season.ltir[id] ? "Still not cap-compliant." : null; }, `${p?.name} activated.`)}>Activate</button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
         </section>
       )}
 
       <h3>Active roster</h3>
       <SortTable rows={team.players} cols={cols(false)} initial="sal" rowKey={(p) => p.id} />
       <h3 style={{ marginTop: 24 }}>Minors &amp; unsigned draft picks</h3>
-      <p className="note">Minor-league salaries don't count against the cap. Calling up an unsigned pick signs him to a 3-year entry-level deal ($0.95M). Releasing a signed player costs a buyout: a third of his salary stays on your cap for twice the remaining years.</p>
+      <p className="note">Minor-league salaries don't count against the cap. Calling up an unsigned pick signs him to an entry-level deal (3 years if 18–21, 2 if 22–23, else 1). Sending down a player who isn't waiver-exempt puts him on waivers, and another team may claim him. Releasing a signed player costs a buyout: a third of what's left (two thirds if he's 26+) spread over twice the remaining years.</p>
       {(team.reserves ?? []).length ? <SortTable rows={team.reserves ?? []} cols={cols(true)} initial="pot" rowKey={(p) => p.id} /> : <p className="note">Nobody in the minors.</p>}
       <h3 style={{ marginTop: 24 }}>Draft picks</h3>
       <Picks ctx={ctx} team={team} />
@@ -145,18 +219,24 @@ export function FreeAgents({ ctx }: { ctx: Ctx }) {
   const { season } = ctx;
   const { team, pot } = useUser(ctx);
   const [pos, setPos] = useState("all");
-  const [offer, setOffer] = useState<{ id: string; salary: number; years: number } | null>(null);
+  const [offer, setOffer] = useState<{ id: string; salary: number; years: number; sheet?: boolean } | null>(null);
+  const [reply, setReply] = useState<NegotiationResult | null>(null);
   const [msg, setMsg] = useState("");
   const open = ["freeagency", "preseason", "regular"].includes(season.phase);
   const list = season.freeAgents.filter((p) => pos === "all" || (pos === "F" ? p.position !== "D" && p.position !== "G" : p.position === pos));
 
-  const submit = async () => {
-    if (!offer) return;
-    const p = season.freeAgents.find((x) => x.id === offer.id)!;
-    const err = offerContract(season, team.id, offer.id, offer.salary, offer.years);
-    setMsg(err ?? `${p.name} signed: ${offer.years} yr at ${money(offer.salary)}.`);
-    if (!err) { setOffer(null); await ctx.commit(); }
+  const submit = async (o = offer) => {
+    if (!o) return;
+    const r = o.sheet ? userOfferSheet(season, o.id, o.salary, o.years) : offerContract(season, team.id, o.id, o.salary, o.years);
+    setReply(r);
+    setMsg(r.message);
+    if (r.counter) setOffer({ ...o, ...r.counter });
+    // A matched offer sheet is final too (it's not ok for you, but it's done).
+    if (r.ok || (o.sheet && !r.counter && !r.walked && /match/.test(r.message))) { setOffer(null); setReply(null); await ctx.commit(); }
   };
+  const rfas = Object.entries(season.rfa ?? {}).filter(([, r]) => r.qualified && r.teamId !== team.id)
+    .map(([id, r]) => ({ r, p: ctx.players.get(id) })).filter((x): x is { r: typeof x.r; p: NonNullable<typeof x.p> } => !!x.p && !(x.p.contract && x.p.contract.years > 0));
+  const { ceiling } = capFor(contractYear(season));
 
   const cols: Col<Player>[] = [
     { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <PLink id={p.id} name={p.name} /> },
@@ -166,28 +246,49 @@ export function FreeAgents({ ctx }: { ctx: Ctx }) {
     { key: "pot", label: "POT", get: pot, show: (p) => <Rating v={pot(p)} /> },
     { key: "last", label: "Last team", l: true, get: (p) => (p.lastTeamId ? ctx.teams.get(p.lastTeamId)?.abbrev ?? "" : "") },
     { key: "ask", label: "Asks", get: (p) => faAsk(season, p, team.id).salary, show: (p) => { const a = faAsk(season, p, team.id); return `${money(a.salary)} × ${a.years}`; } },
-    { key: "act", label: "", get: () => 0, show: (p) => <button disabled={!open} onClick={() => { const a = faAsk(season, p, team.id); setOffer({ id: p.id, salary: a.salary, years: Math.min(7, a.years) }); setMsg(""); }}>Offer</button> },
+    { key: "act", label: "", get: () => 0, show: (p) => <button disabled={!open} onClick={() => { const a = faAsk(season, p, team.id); setOffer({ id: p.id, salary: a.salary, years: Math.min(7, a.years) }); setReply(null); setMsg(""); }}>Offer</button> },
   ];
 
   return (
     <>
       <h2>Free agents</h2>
       <CapBar ctx={ctx} team={team} />
-      <p className="note">{open ? "Make an offer at or above what a player asks and he signs. Players ask good teams for a little less." : "Free agency opens after the draft and re-signing. You can still browse the pool."}</p>
+      <p className="note">{open ? "Offer close to what a player asks and he signs; otherwise he counters. Lowball him three times and he walks away. Players ask good teams for a little less." : "Free agency opens after the draft and re-signing. You can still browse the pool."}</p>
       {offer && (() => {
-        const p = season.freeAgents.find((x) => x.id === offer.id)!;
+        const p = offer.sheet ? ctx.players.get(offer.id)! : season.freeAgents.find((x) => x.id === offer.id)!;
         return (
           <div className="card offer">
-            <b>Offer to {p.name}</b>
+            <b>{offer.sheet ? `Offer sheet to ${p.name} (${ctx.teams.get(season.rfa![offer.id]!.teamId)!.abbrev} RFA)` : `Offer to ${p.name}`}</b>
             <label>Salary ($M/yr) <input type="number" step="0.05" min={capFor(contractYear(season)).min} value={offer.salary} onChange={(e) => setOffer({ ...offer, salary: Number(e.target.value) })} /></label>
             <label>Years <select value={offer.years} onChange={(e) => setOffer({ ...offer, years: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n}>{n}</option>)}</select></label>
-            <button className="go" onClick={submit}>Send offer</button>
-            <button onClick={() => setOffer(null)}>Cancel</button>
-            <span className="note">Cap space: {money(capRoom(season, team))}</span>
+            <button className="go" disabled={reply?.walked} onClick={() => submit()}>Send offer</button>
+            <button onClick={() => { setOffer(null); setReply(null); }}>Cancel</button>
+            <span className="note">Cap space: {money(capRoom(season, team))}{offer.sheet ? ` · compensation if they don't match: ${compLabel(offerSheetComp(offer.salary, ceiling))}` : ""}</span>
+            {reply?.counter && !reply.ok && <p className="note" style={{ width: "100%", margin: "6px 0 0" }}>He countered at {money(reply.counter.salary)} × {reply.counter.years}; the form now holds his counter. Send it to accept.</p>}
           </div>
         );
       })()}
       <Msg text={msg} />
+      {rfas.length > 0 && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <h3>Restricted free agents (offer sheets)</h3>
+          <p className="note">Other teams' qualified RFAs. Sign one to an offer sheet: his team can match, or let him go and take draft picks from you based on the salary. You must own those picks.</p>
+          <div className="scroll"><table>
+            <thead><tr><th className="l">Player</th><th className="l">Team</th><th>Age</th><th>OVR</th><th>QO</th><th>Asks</th><th></th></tr></thead>
+            <tbody>{rfas.sort((a, b) => overall(b.p) - overall(a.p)).slice(0, 40).map(({ r, p }) => {
+              const a = resignAsk(season, p);
+              return (
+                <tr key={p.id}>
+                  <td className="l"><PLink id={p.id} name={p.name} /> <span className="note">{p.position}</span></td>
+                  <td className="l">{ctx.teams.get(r.teamId)!.abbrev}</td><td>{p.age}</td><td><Rating v={overall(p)} /></td>
+                  <td>{money(r.qo)}</td><td>{money(a.salary * 1.05)}</td>
+                  <td><button disabled={season.phase !== "freeagency"} onClick={() => { setOffer({ id: p.id, salary: Math.round(a.salary * 1.05 * 20) / 20, years: Math.min(7, a.years), sheet: true }); setReply(null); setMsg(""); }}>Offer sheet</button></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        </section>
+      )}
       <div className="bar">
         <select value={pos} onChange={(e) => setPos(e.target.value)} aria-label="Position">
           {[["all", "All positions"], ["F", "Forwards"], ["C", "Centres"], ["LW", "Left wings"], ["RW", "Right wings"], ["D", "Defence"], ["G", "Goalies"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -200,6 +301,41 @@ export function FreeAgents({ ctx }: { ctx: Ctx }) {
 }
 
 // -------------------------------------------------------------------- trades
+
+const MODE_TEXT = { contender: "contending: they value proven players now", rebuilding: "rebuilding: they value youth and picks", neutral: "neither buying nor selling" } as const;
+
+/** Trade offers AI GMs have sent you. */
+export function Offers({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
+  const { season, teams, players } = ctx;
+  const [msg, setMsg] = useState("");
+  const offers = season.offers ?? [];
+  if (!offers.length) return compact ? null : <p className="note">No trade offers right now. AI teams call when they're buying or selling, more often near the deadline.</p>;
+  const desc = (a: Asset) => {
+    if (a.kind === "pick") return `${a.pick.year} round ${a.pick.round} pick${a.pick.originalTeamId ? ` (${teams.get(a.pick.originalTeamId)!.abbrev})` : ""}`;
+    const p = players.get(a.id);
+    return p ? `${p.name} (${p.position}, ${p.age}, ${overall(p)} OVR${p.contract ? `, ${money(p.contract.salary)}×${p.contract.years}` : ""})` : "?";
+  };
+  const link = (a: Asset) => (a.kind === "player" && players.get(a.id) ? <PLink id={a.id} name={desc(a)} /> : desc(a));
+  return (
+    <section style={{ marginBottom: 16 }}>
+      {!compact && <h3>Offers for you</h3>}
+      {offers.map((o) => (
+        <div key={o.id} className="card alert">
+          <b>{teams.get(o.teamId)!.name}</b> <span className="note">{o.note}{o.expires >= 0 ? ` Expires after day ${o.expires + 1}.` : ""}</span>
+          <div className="offercols">
+            <div><span className="note">You get</span><ul>{o.give.map((a, i) => <li key={i}>{link(a)}</li>)}</ul></div>
+            <div><span className="note">You give</span><ul>{o.get.map((a, i) => <li key={i}>{link(a)}</li>)}</ul></div>
+          </div>
+          <span className="acts">
+            <button className="go" disabled={ctx.busy} onClick={async () => { const err = acceptOffer(season, o.id); setMsg(err ?? "Trade done."); await ctx.commit(); }}>Accept</button>
+            <button onClick={async () => { declineOffer(season, o.id); setMsg("Declined."); await ctx.commit(); }}>Decline</button>
+          </span>
+        </div>
+      ))}
+      {msg && <p className="msg" role="status">{msg}</p>}
+    </section>
+  );
+}
 
 export function Trades({ ctx }: { ctx: Ctx }) {
   const { season, teams } = ctx;
@@ -256,7 +392,9 @@ export function Trades({ ctx }: { ctx: Ctx }) {
     <>
       <h2>Trades</h2>
       {closed && <div className="banner">{closed}</div>}
+      <Offers ctx={ctx} />
       <div className="bar">
+        <span className="note">{partner.abbrev} are {MODE_TEXT[teamMode(season, pid)]}</span>
         <label>Trade with <select value={pid} onChange={(e) => { setPid(e.target.value); setGet([]); setMsg(""); }}>
           {others.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>

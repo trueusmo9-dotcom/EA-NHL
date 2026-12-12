@@ -6,6 +6,7 @@ import {
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { recordWatch } from "./history";
+import { Offers } from "./office";
 import { AWARD_INFO } from "../engine/index.js";
 
 // ------------------------------------------------------------------ helpers
@@ -125,6 +126,9 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <div className="banner">{teams.get(season.champion!)!.name} are the champions! {season.champion === uid ? "That's your team." : ""}</div>
       )}
       {off && <OffseasonPanel ctx={ctx} />}
+      {(season.offerSheets ?? []).some((x) => x.teamId === uid) && <div className="banner">One of your RFAs signed an offer sheet. <a href="#contracts" style={{ color: "#fff" }}>Match it or take the picks</a></div>}
+      {Object.entries(season.ltir ?? {}).some(([id, x]) => x.teamId === uid && !season.injuries[id]) && <div className="banner">A player on LTIR is healthy but you need cap room to activate him. <a href="#contracts" style={{ color: "#fff" }}>Contracts</a></div>}
+      {(season.offers ?? []).length > 0 && <section className="card" style={{ marginBottom: 20 }}><h3>Trade offers</h3><Offers ctx={ctx} compact /></section>}
       {season.phase === "done" && season.awards && (
         <section className="card" style={{ marginBottom: 20 }}>
           <h3>{seasonLabel(season.year)} awards</h3>
