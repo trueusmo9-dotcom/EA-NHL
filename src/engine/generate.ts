@@ -1,5 +1,6 @@
 // Fictional league generator + automatic lineup builder.
 
+import { lineChemistry, pairChemistry } from "./styles.js";
 import { resetRatingPot } from "./potentials.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
@@ -103,7 +104,50 @@ const PREF: Record<"C" | "LW" | "RW" | "D", Position[]> = {
  * Players out of position fill gaps when a team is short at a position.
  * Needs at least 18 healthy skaters and 2 healthy goalies.
  */
+// Lineups are rebuilt before every game for every auto-lines team (minor leagues too), so the
+// result is cached by who's available and their overalls (unchanged on most days).
+const lineupCache = new Map<string, Lineup>();
+
 export function autoLineup(players: Player[], unavailable: ReadonlySet<string> = new Set()): Lineup {
+  const key = players.filter((p) => !unavailable.has(p.id)).map((p) => `${p.id}:${overall(p)}:${p.position}:${p.tend ? `${p.tend.shoot}.${p.tend.pass}.${p.tend.block}.${p.tend.defense}` : ""}`).join("|");
+  const hit = lineupCache.get(key);
+  if (hit) return JSON.parse(JSON.stringify(hit)) as Lineup;
+  const lu = buildLineup(players, unavailable);
+  if (lineupCache.size > 3000) lineupCache.clear();
+  lineupCache.set(key, lu);
+  return JSON.parse(JSON.stringify(lu)) as Lineup;
+}
+
+/** Rearrange the dressed players for chemistry, 75% ratings / 25% chemistry. Swaps keep
+ *  everyone at his slot (centre for centre, wing for wing, D for D). */
+function improveChemistry(fw: string[][], dp: string[][], byId: Map<string, Player>) {
+  // ratings: the better players belong on the higher lines (steep priority); chemistry: weighted
+  // by each unit's ice time, in rating points
+  const FP = [1, 0.7, 0.45, 0.25], DP = [1, 0.65, 0.35];
+  const FW = [0.31, 0.28, 0.23, 0.18], DW = [0.40, 0.33, 0.27], K = 1.5;
+  const ps = (ids: string[]) => ids.map((id) => byId.get(id)!);
+  const ovr = new Map([...fw.flat(), ...dp.flat()].map((id) => [id, overall(byId.get(id)!)]));
+  const avgOvr = (ids: string[]) => ids.reduce((a, id) => a + ovr.get(id)!, 0) / ids.length;
+  const fVal = (i: number) => 0.75 * FP[i]! * avgOvr(fw[i]!) + 0.25 * K * FW[i]! * lineChemistry(ps(fw[i]!)).bonus;
+  const dVal = (i: number) => 0.75 * DP[i]! * avgOvr(dp[i]!) + 0.25 * K * DW[i]! * pairChemistry(ps(dp[i]!)).bonus;
+  const tryUnits = (units: string[][], val: (i: number) => number, slots: number[][]) => {
+    let improved = false;
+    for (const group of slots) for (let a = 0; a < units.length; a++) for (let b = a + 1; b < units.length; b++) for (const ja of group) for (const jb of group) {
+      const before = val(a) + val(b);
+      [units[a]![ja], units[b]![jb]] = [units[b]![jb]!, units[a]![ja]!];
+      if (val(a) + val(b) > before + 1e-9) improved = true;
+      else [units[a]![ja], units[b]![jb]] = [units[b]![jb]!, units[a]![ja]!];
+    }
+    return improved;
+  };
+  for (let round = 0; round < 4; round++) {
+    const f = tryUnits(fw, fVal, [[1], [0, 2]]);   // centres among centres, wings among wings (either side)
+    const d = tryUnits(dp, dVal, [[0, 1]]);
+    if (!f && !d) break;
+  }
+}
+
+function buildLineup(players: Player[], unavailable: ReadonlySet<string>): Lineup {
   const healthy = players.filter((p) => !unavailable.has(p.id)).sort((a, b) => overall(b) - overall(a));
   const used = new Set<string>();
   const take = (positions: Position[]) => {
@@ -131,9 +175,10 @@ export function autoLineup(players: Player[], unavailable: ReadonlySet<string> =
   const flat = [...fw.flat(), ...dp.flat()];
   if (flat.some((x) => !x) || goalies.length < 2) throw new Error("Not enough healthy players to dress a lineup");
 
+  const byId = new Map(players.map((p) => [p.id, p]));
+  if ([...fw.flat(), ...dp.flat()].every((id) => byId.get(id!)?.skater)) improveChemistry(fw as string[][], dp as string[][], byId);
   const forwardLines = fw as [string, string, string][];
   const defencePairs = dp as [string, string][];
-  const byId = new Map(players.map((p) => [p.id, p]));
   const dressedF = forwardLines.flat().map((id) => byId.get(id)!);
   const dressedD = defencePairs.flat().map((id) => byId.get(id)!);
   const off = (p: Player) => p.skater!.shooting + p.skater!.passing;

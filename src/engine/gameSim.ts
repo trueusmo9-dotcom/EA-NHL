@@ -61,6 +61,9 @@ interface TeamState {
   home: boolean;
   /** Line chemistry: each skater's linemates and rating multiplier while they're together. */
   chem: Map<string, { mates: string[]; mult: number }>;
+  /** Chemistry multipliers for the current on-ice group (recomputed when it changes). */
+  chemNow?: Map<string, number>;
+  chemFor?: string[];
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -268,9 +271,15 @@ export class GameSim {
   // ----------------------------------------------------------- deployment
 
   private effectiveness(ts: TeamState, id: string): number {
-    const c = ts.chem.get(id);
-    const chem = c && c.mates.every((m) => ts.onIce.includes(m)) ? c.mult : 1;
-    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * chem;
+    if (ts.chemFor !== ts.onIce) {
+      ts.chemFor = ts.onIce;
+      ts.chemNow = new Map();
+      for (const x of ts.onIce) {
+        const c = ts.chem.get(x);
+        if (c && c.mult !== 1 && c.mates.every((m) => ts.onIce.includes(m))) ts.chemNow.set(x, c.mult);
+      }
+    }
+    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * (ts.chemNow!.get(id) ?? 1);
   }
 
   private updateDeployment(ts: TeamState, opp: TeamState, dt: number, overtime: boolean) {
