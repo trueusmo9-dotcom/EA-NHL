@@ -8,12 +8,13 @@
     "sim:game": "tsx src/cli/simGame.ts",
     "sim:season": "tsx src/cli/simSeason.ts",
     "typecheck": "tsc --noEmit",
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "npm run -s data && vite",
+    "build": "npm run -s data && vite build",
     "preview": "vite preview",
     "sim:career": "tsx src/cli/simCareer.ts",
     "import:fetch": "bash scripts/fetch_real.sh data/raw",
-    "import:build": "tsx scripts/fict_dist.ts data/raw && python3 scripts/build_real_league.py data/raw data/real/league.json && python3 scripts/build_history.py data/raw data/real/history.json && mkdir -p public/data && gzip -9 -c data/real/league.json > public/data/league.json.gz && gzip -9 -c data/real/history.json > public/data/history.json.gz"
+    "import:build": "tsx scripts/fict_dist.ts data/raw && python3 scripts/build_real_league.py data/raw data/real/league.json && python3 scripts/build_history.py data/raw data/real/history.json && gzip -9 -c data/real/league.json > data/packed/league.json.gz && gzip -9 -c data/real/history.json > data/packed/history.json.gz",
+    "data": "mkdir -p public/data && gunzip -c data/packed/league.json.gz > public/data/league.json && gunzip -c data/packed/history.json.gz > public/data/history.json"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -4,3 +4,4 @@ dist/
 *.log
 data/raw
 data/real
+public/data
