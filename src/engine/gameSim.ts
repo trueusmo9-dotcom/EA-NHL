@@ -10,6 +10,9 @@
 // shootouts are all modelled. Every number that matters is in tuning.ts.
 
 import { formMult } from "./form.js";
+
+/** Defencemen's weight when assists are handed out (forwards 1). */
+const D_ASSIST = 0.62;
 import { lineupChemistry } from "./styles.js";
 import { tendOf, tmul } from "./tendencies.js";
 import type { Tendencies } from "./types.js";
@@ -555,7 +558,8 @@ export class GameSim {
     // assists
     const mates = att.onIce.filter((id) => id !== shooter);
     const assists: string[] = [];
-    const weights = (ids: string[]) => ids.map((id) => { const p = att.players.get(id)!; return p.skater!.passing ** 2 * tmul(tendOf(p).pass); });
+    // defencemen are on the ice for lots of goals but are less often the passer who sets them up
+    const weights = (ids: string[]) => ids.map((id) => { const p = att.players.get(id)!; return p.skater!.passing ** 2 * tmul(tendOf(p).pass) * (p.position === "D" ? D_ASSIST : 1); });
     if (mates.length && this.rng.chance(0.9)) {
       const a1 = this.rng.weighted(mates, weights(mates));
       assists.push(a1);
