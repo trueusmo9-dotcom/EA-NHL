@@ -5,11 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_LEAGUE_SETTINGS, playerStats, standings, type LeagueSettings, type Player, type Season, type Team } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
-import { applyDb, buildReal, diff, isGenerated, loadDb, loadDefaults, saveDb, saveDefaults, snapshot, type CustomDb, type PlayerEdit } from "./custom";
+import { applyDb, buildReal, diff, syncSave, isGenerated, loadDb, loadDefaults, saveDb, saveDefaults, snapshot, type CustomDb, type PlayerEdit } from "./custom";
 import { Editor } from "./editor";
 import { SettingsForm } from "./league";
 import { loadRealData } from "./realData";
-import { createSave, deleteSave, freshSeason, listSaves, loadSave, renameSave, type SaveInfo } from "./store";
+import { createSave, deleteSave, freshSeason, listSaves, loadSave, renameSave, saveSeason, type SaveInfo } from "./store";
 
 type Tab = "saves" | "new" | "db" | "defaults";
 type RealData = Awaited<ReturnType<typeof loadRealData>>;
@@ -28,7 +28,10 @@ export function Menu({ onPlay }: { onPlay: (s: Season) => void }) {
     setMsg("Loading…");
     await tick();
     const s = await loadSave(id);
-    if (s) onPlay(s); else setMsg("That save couldn't be loaded.");
+    if (!s) { setMsg("That save couldn't be loaded."); return; }
+    // bring in player database edits made since this save last ran
+    if (syncSave(s, await loadDb())) await saveSeason(s);
+    onPlay(s);
   };
 
   return (
@@ -187,7 +190,7 @@ function Database() {
     return {
       season: s, teams, players, table: standings(s), stats: playerStats(s), version, busy: false, go: () => {},
       commit: async () => {
-        const db = diff(state.base, s);
+        const db = diff(state.base, s, state.db);
         for (const t of s.teams) if (state.baseTeams.get(t.id) !== `${t.name}|${t.abbrev}`) db.teams[t.id] = { name: t.name, abbrev: t.abbrev };
         await saveDb(db);
         setState({ ...state, db });
@@ -203,7 +206,7 @@ function Database() {
   return (
     <>
       <h2>Player database</h2>
-      <Editor ctx={ctx} intro="Changes here go into every new real-NHL league you start (saves already in progress keep their own players). Ratings, potentials, ages, positions, contracts and teams can all be changed; junior, college and European players are included." />
+      <Editor ctx={ctx} intro="Changes here go into every real-NHL league: new ones start with them, and saves in progress pick them up the next time you load them (ratings, potential and age change by the same amount there, so a prospect's development in that save is kept; contracts and teams only change in saves still in their first season). Use the filter to find the next three draft classes, or players in any league." />
       <h3>Your edits</h3>
       <div className="card">
         {!edited.length && !teamEdits ? <p className="note">Nothing changed yet. The database matches the real NHL import.</p> : (

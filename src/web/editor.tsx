@@ -7,6 +7,10 @@ import {
   RATING_LABEL, resetRatingPot, ensureRatingPot, whereCode, type ClauseKind, type Player, type Position,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
+import { draftEligible, type Season } from "../engine/index.js";
+
+/** The next draft: this season's if it hasn't happened yet. */
+const draftYearOf = (s: Season) => (["regular", "playoffs", "done"].includes(s.phase) || (s.phase === "draft" && s.draft && s.draft.current === 0) ? s.year : s.year + 1);
 import { PLink, Rating } from "./views";
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(x)));
@@ -57,9 +61,14 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
   const [msg, setMsg] = useState("");
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
+    const dy = draftYearOf(season);
+    const inGroup = (p: Player & { teamId: string }) => team === "all" || p.teamId === team
+      || (team.startsWith("elig") && p.teamId === "club" && draftEligible(p, dy + Number(team.slice(4))) && (team === "elig0" || !draftEligible(p, dy + Number(team.slice(4)) - 1)))
+      || (team.startsWith("lg-") && p.teamId === "club" && p.club?.league === team.slice(3));
+    const byPot = team.startsWith("elig");
     return [...players.values()]
-      .filter((p) => (team === "all" || p.teamId === team) && (!needle || p.name.toLowerCase().includes(needle)))
-      .sort((a, b) => overall(b) - overall(a)).slice(0, 60);
+      .filter((p) => inGroup(p) && (!needle || p.name.toLowerCase().includes(needle)))
+      .sort((a, b) => byPot ? (b.potential ?? 0) - (a.potential ?? 0) : overall(b) - overall(a)).slice(0, byPot ? 150 : 60);
   }, [players, q, team, ctx.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (id: string) => { setSel(id); setD(toDraft(ctx, id)); setMsg(""); };
@@ -104,6 +113,10 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
           <option value="all">Everyone</option>
           {season.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           <option value="fa">Free agents</option><option value="draft">Draft class</option><option value="ret">Retired</option>
+          {season.leagues && <>
+            {[0, 1, 2].map((k) => <option key={k} value={`elig${k}`}>{draftYearOf(season) + k} draft prospects (by potential)</option>)}
+            {Object.values(season.leagues).map((l) => <option key={l.id} value={`lg-${l.id}`}>{l.short}: players without NHL rights</option>)}
+          </>}
         </select>
         <ul>{list.map((x) => (
           <li key={x.id}><button className={sel === x.id ? "on" : ""} onClick={() => pick(x.id)}>

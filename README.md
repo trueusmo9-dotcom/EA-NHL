@@ -87,8 +87,11 @@ other European leagues are placed at their clubs from their NHL player pages.
 The game opens on a main menu: continue the last league, load, rename or delete any save
 (each keeps its own box scores and history), or start a new one. **Player database** edits the
 real-NHL starting rosters (any player in any league: ratings, potentials, age, position,
-contract, team; plus team names). Those edits go into every new real league; saves already in
-progress keep their own players. **Default settings** are the sliders every new league starts
+contract, team; plus team names). New real leagues start with those edits, and saves in
+progress pick them up the next time they're loaded: ratings, potential and age move by the
+edit's difference (so development in that save is kept), contracts and teams change only in
+saves still in their first season, and undoing an edit takes it back out the same way. The
+editor's filter lists the next three draft classes by potential and every league's players. **Default settings** are the sliders every new league starts
 with, including sim tuning (scoring, shot volume, goalie impact, penalties, hits, development
 and aging speed, all as multipliers on the NHL calibration). Each save can change its own copy
 under League > Settings.

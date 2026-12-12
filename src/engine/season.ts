@@ -142,6 +142,9 @@ export interface Season {
   real?: boolean;
   /** Save-slot id (older saves use the seed). */
   saveId?: string;
+  /** Main-menu database edits this save has received (managed by the web app). */
+  dbApplied?: Record<string, unknown>;
+  dbTeams?: Record<string, { name: string; abbrev: string }>;
   /** The sliders. */
   settings: LeagueSettings;
   /** Salary cap by season end-year (real for 2026-27 and 2027-28, drawn each off-season after). */
