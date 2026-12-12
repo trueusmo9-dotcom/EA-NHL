@@ -130,6 +130,10 @@ export interface TeamSettings {
   matchLines?: boolean;
   /** Which forward line (0-3) faces the opponent's top line. */
   matchLine?: number;
+  /** Power-play strategy ("auto": the coach picks the best fit for unit 1). */
+  pp?: "auto" | "balanced" | "point" | "movement" | "crash";
+  /** Penalty-kill strategy ("auto": the coach picks the best fit for unit 1). */
+  pk?: "auto" | "balanced" | "box" | "pressure";
 }
 
 export interface Team {

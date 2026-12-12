@@ -10,6 +10,7 @@
 // shootouts are all modelled. Every number that matters is in tuning.ts.
 
 import { formMult } from "./form.js";
+import { specialTeamsMods, type PKMods, type PPMods } from "./specialTeams.js";
 
 /** Defencemen's weight when assists are handed out (forwards 1). */
 const D_ASSIST = 0.62;
@@ -67,6 +68,8 @@ interface TeamState {
   chem: Map<string, { mates: string[]; mult: number }>;
   /** Chemistry multipliers for the current on-ice group (recomputed when it changes). */
   chemNow?: Map<string, number>;
+  /** Power-play and penalty-kill strategy effects for this game. */
+  st: { pp: PPMods; pk: PKMods };
   chemFor?: string[];
 }
 
@@ -123,6 +126,7 @@ export class GameSim {
       },
       energy: new Map(dressed.map((id) => [id, 100])),
       chem: lineupChemistry(lu, (id) => players.get(id)),
+      st: specialTeamsMods(lu, (id) => players.get(id), team.settings?.pp, team.settings?.pk),
       penalties: [],
       line: 0, pair: 0, fShift: 0, dShift: 0,
       lineTime: lu.forwardLines.map(() => 0),
@@ -410,6 +414,8 @@ export class GameSim {
 
     const ratio = this.skaterCount(att, def, overtime) / this.skaterCount(def, att, overtime);
     rate *= Math.pow(ratio, T.manpowerAttemptExp);
+    if (att.goalieIn && def.goalieIn && ratio > 1) rate *= att.st.pp.att * def.st.pk.oppAtt;   // power play vs penalty kill
+    if (att.goalieIn && def.goalieIn && ratio < 1) rate *= att.st.pk.sh;                         // shorthanded chances
     if (!att.goalieIn) rate *= T.extraAttackerBoost / Math.pow(6 / 5, T.manpowerAttemptExp); // don't double count
     if (att === this.home) rate *= T.homeIceAttemptBonus;
     if (overtime && !this.playoff) rate *= T.otAttemptMultiplier;
@@ -436,6 +442,7 @@ export class GameSim {
     const oppDef = this.avg(def, (r) => r.defense, true);
     const ot = this.period > 3;
     const sl = att.box.skaters[shooter]!;
+    const onPP = att.goalieIn && def.goalieIn && this.skaterCount(att, def, ot) > this.skaterCount(def, att, ot);
 
     // every attempt counts toward Corsi (on-ice, 5v5 only)
     att.box.attempts++;
@@ -445,7 +452,7 @@ export class GameSim {
     }
 
     if (!isRebound) {
-      if (this.rng.chance(T.blockChance * Math.exp(0.5 * rel(oppDef) + 0.4 * (this.avgTend(def, "block") - 50) / 50))) {
+      if (this.rng.chance(T.blockChance * Math.exp(0.5 * rel(oppDef) + 0.4 * (this.avgTend(def, "block") - 50) / 50) * (onPP ? att.st.pp.block * def.st.pk.block : 1))) {
         const blocker = this.rng.weighted(def.onIce, def.onIce.map((id) => {
           const p = def.players.get(id)!;
           return (p.skater!.defense / 50) * (p.position === "D" ? 2 : 1) * tmul(tendOf(p).block, 70);
@@ -485,7 +492,8 @@ export class GameSim {
       xg = T.baseGoalChance * Math.exp(
         T.shooterWeight * rel(shoot) + T.passerWeight * rel(bestPass) - T.defenceWeight * rel(oppDef),
       ) * Math.pow(def.goalieIn && att.goalieIn ? ratio : 1, T.manpowerQualityExp)
-        * (isRebound ? T.reboundQuality : 1);
+        * (isRebound ? T.reboundQuality * (onPP ? att.st.pp.rebQuality : 1) : 1);
+      if (onPP) xg *= att.st.pp.quality * def.st.pk.oppQuality;
       xg *= def.fc.rushAgainst; // aggressive forechecks give up more odd-man rushes
       xg = clamp(xg, 0.005, 0.6);
       pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending * formMult(goalie)) - T.goalieCoachEffect * def.goalieCoach), 0.005, 0.6);
@@ -503,7 +511,7 @@ export class GameSim {
       gl!.saves++;
       if (strength === "PP") gl!.ppSv++; else if (strength === "SH") gl!.shSv++; else gl!.evSv++;
       this.log({ type: "save", team: def.team.id, playerId: shooter, goalieId: def.goalieId, text: `${sp.name} shot, saved by ${goalie.name}` });
-      const reboundP = T.reboundChance * Math.exp(-0.6 * rel(goalie.goalie!.rebound));
+      const reboundP = T.reboundChance * Math.exp(-0.6 * rel(goalie.goalie!.rebound)) * (onPP ? att.st.pp.rebound : 1);
       if (!isRebound && this.rng.chance(reboundP)) return this.resolveAttempt(att, def, true);
       if (this.rng.chance(T.saveFreezeChance)) this.faceoffPending = true;
     }

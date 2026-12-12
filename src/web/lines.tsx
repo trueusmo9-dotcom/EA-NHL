@@ -1,7 +1,7 @@
 // Line editor for the user's team: lines, pairs, goalies, PP/PK units and coaching settings.
 // Click a player then another slot (or bench player) to swap them; on desktop you can also drag.
 
-import { chemistryLabel, lineChemistry, pairChemistry, styleOf, STYLE_HELP } from "../engine/index.js";
+import { chemistryLabel, fitCount, fitLabel, lineChemistry, pairChemistry, PK_INFO, PP_INFO, specialTeamsMods, styleOf, STYLE_HELP } from "../engine/index.js";
 import { useEffect, useRef, useState } from "react";
 import {
   autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
@@ -303,6 +303,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
       <section className="card" style={{ marginTop: 20 }}>
         <h3>Special teams</h3>
         <p className="note">Unit 1 starts every power play and penalty kill; unit 2 takes over after about 70 seconds.</p>
+        <StrategyPicker lu={lu} P={P} settings={settings} save={save} />
         <div className="lgrid">
           {(["pp1", "pp2"] as const).map((u) => (
             <div key={u}>
@@ -337,5 +338,49 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
         </div>
       </section>
     </>
+  );
+}
+
+
+/** Power-play and penalty-kill strategy: what each does, who it suits, and how well unit 1 fits. */
+function StrategyPicker({ lu, P, settings, save }: {
+  lu: Lineup; P: (id: string) => Player | undefined; settings: TeamSettings;
+  save: (x: Partial<TeamSettings>, msg: string) => void;
+}) {
+  const m = specialTeamsMods(lu, P, settings.pp ?? "auto", settings.pk ?? "auto");
+  const unit = (ids?: string[]) => (ids ?? []).map(P).filter((p): p is Player => !!p?.skater);
+  const ppU = unit(lu.ppUnit), pkU = unit(lu.pkUnit);
+  const row = (kind: "pp" | "pk") => {
+    const info = kind === "pp" ? PP_INFO : PK_INFO;
+    const cur = (kind === "pp" ? settings.pp : settings.pk) ?? "auto";
+    const active = kind === "pp" ? m.ppK : m.pkK;
+    const u = kind === "pp" ? ppU : pkU;
+    return (
+      <div className="strat">
+        <label><b>{kind === "pp" ? "Power play" : "Penalty kill"}</b>
+          <select value={cur} onChange={(e) => save(kind === "pp" ? { pp: e.target.value as TeamSettings["pp"] } : { pk: e.target.value as TeamSettings["pk"] }, "Special-teams strategy updated.")}>
+            <option value="auto">Auto: coach picks the best fit ({info[active as keyof typeof info].label})</option>
+            {Object.entries(info).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+        </label>
+        <div className="stratlist">{Object.entries(info).filter(([k]) => k !== "balanced").map(([k, v]) => {
+          const n = fitCount(u, v.fits);
+          return (
+            <div key={k} className={`stratcard ${k === active ? "on" : ""}`}>
+              <b>{v.label}</b>{k === active && <span className="tag">in use</span>}
+              <p>{v.desc}</p>
+              <p className="note">Unit 1 fit: <b>{fitLabel(n, u.length || 1)}</b> ({n} of {u.length}{n ? `: ${u.filter((p) => v.fits.includes(styleOf(p))).map((p) => p.name.split(" ").slice(-1)[0]).join(", ")}` : ""})</p>
+            </div>
+          );
+        })}</div>
+      </div>
+    );
+  };
+  return (
+    <div className="strategies">
+      {row("pp")}
+      {row("pk")}
+      <p className="note">A strategy's effect grows with how many unit-1 players suit it, and a plan nobody suits costs you a little. Changing your units or a player's tendencies (which set his style) changes the fit.</p>
+    </div>
   );
 }
