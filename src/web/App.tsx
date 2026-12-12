@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   dayDate, finishDraft, finishFreeAgency, finishResigning, offseasonTrading, playerStats, ROUND_NAMES, simDay, simDraft,
-  newRealSeason, standings, startNewSeason, startOffseason,
+  applyTuning, standings, startNewSeason, startOffseason,
   type Player, type Season, type StoredGame, type Team,
 } from "../engine/index.js";
-import { loadRealData } from "./realData";
-import { compressOldGames, freshSeason, loadGame, loadSeason, saveArchive, saveSeason, startLeague, storageUsed } from "./store";
+import { compressOldGames, loadGame, saveArchive, saveSeason, storageUsed } from "./store";
+import { Menu } from "./menu";
 import { BoxScore, Home, Leaders, Playoffs, Roster, Schedule, Standings } from "./views";
 import { HistoricPlayer, PlayerPage, Stats } from "./stats";
 import { Lines } from "./lines";
@@ -53,33 +53,14 @@ export const seasonLabel = (year: number) => `${year - 1}–${String(year).slice
 
 export function App() {
   const [season, setSeason] = useState<Season | null>(null);
-  const [status, setStatus] = useState("Loading the league…");
-  useEffect(() => {
-    loadSeason().then(async (s) => {
-      if (s) return setSeason(s);
-      // first visit: the real NHL (falls back to a fictional league if the data can't load)
-      setStatus("Building the NHL: 32 teams, 1,300 players and every season since 1917…");
-      let fresh: Season;
-      try {
-        const { league, history, leagues } = await loadRealData();
-        fresh = newRealSeason(league, history, "tor", undefined, undefined, leagues);
-      } catch {
-        fresh = freshSeason();
-      }
-      await startLeague(fresh);
-      setSeason(fresh);
-    });
-  }, []);
-  if (!season) return <p style={{ padding: 24 }}>{status}</p>;
-  return <Game key={season.seed} season={season} onNew={async (s) => { await startLeague(s); setSeason(s); location.hash = "home"; }} />;
+  if (!season) return <Menu onPlay={(s) => { applyTuning(s.settings); location.hash = "home"; setSeason(s); }} />;
+  return <Game key={season.saveId ?? season.seed} season={season} onMenu={() => { history.replaceState(null, "", location.pathname); setSeason(null); }} />;
 }
 
-function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void }) {
+function Game({ season, onMenu }: { season: Season; onMenu: () => void }) {
   const [version, setVersion] = useState(0);
   const [route, setRoute] = useState(readHash);
   const [busy, setBusy] = useState(false);
-  // leagues from before the real-NHL update are offered the switch once
-  const [newOpen, setNewOpen] = useState(!season.real && !sessionStorage.getItem("eanhl-real-offered"));
   const [saveFailed, setSaveFailed] = useState(false);
   const [used, setUsed] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -217,7 +198,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
           <div className="sim">
             <span className="day">{status}</span>
             {actions}
-            <button className="ghost" disabled={busy} onClick={() => setNewOpen(true)}>New league</button>
+            <button className="ghost" disabled={busy} onClick={async () => { await saveSeason(season); onMenu(); }}>Main menu</button>
           </div>
           <nav>
             {NAV.map(([id, label, r]) => (
@@ -239,7 +220,6 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
           Saved in this browser{used !== null ? ` · ${(used / 1048576).toFixed(1)} MB used` : ""} · {season.history.length} past season{season.history.length === 1 ? "" : "s"} · box scores kept for 5 seasons (record games forever)
         </p>
       </main>
-      {newOpen && <NewLeague current={season} onStart={(s) => { setNewOpen(false); onNew(s); }} onClose={() => setNewOpen(false)} />}
     </>
   );
 }
@@ -251,62 +231,4 @@ function GameRoute({ ctx, id }: { ctx: Ctx; id: string }) {
   if (g === undefined) return <p>Loading box score…</p>;
   if (g === null) return <p>That box score isn't available. Box scores are kept for five seasons, plus every record-setting game.</p>;
   return <BoxScore ctx={ctx} game={g} />;
-}
-
-function NewLeague({ current, onStart, onClose }: { current: Season; onStart: (s: Season) => void; onClose: () => void }) {
-  const [mode, setMode] = useState<"real" | "fictional">("real");
-  const [real, setReal] = useState<Awaited<ReturnType<typeof loadRealData>> | null>(null);
-  const [err, setErr] = useState("");
-  const [starting, setStarting] = useState(false);
-  useEffect(() => { if (mode === "real" && !real) loadRealData().then(setReal).catch((e) => setErr(String(e.message ?? e))); }, [mode, real]);
-  const fictional = useMemo(() => freshSeason(undefined, 1), []);
-  const teamList = mode === "real" ? (real?.league.teams ?? []) : fictional.teams;
-  const [pick, setPick] = useState(current.real ? current.userTeamId : "tor");
-  const chosen = teamList.find((t) => t.id === pick) ?? teamList[0];
-  const divisions = [...new Set(teamList.map((t) => t.division))];
-  const close = () => { sessionStorage.setItem("eanhl-real-offered", "1"); onClose(); };
-  const start = async () => {
-    if (!chosen) return;
-    setStarting(true);
-    await new Promise((r) => setTimeout(r, 30));
-    sessionStorage.setItem("eanhl-real-offered", "1");
-    onStart(mode === "real" && real ? newRealSeason(real.league, real.history, chosen.id, undefined, undefined, real.leagues) : freshSeason(chosen.id));
-  };
-  return (
-    <div className="dlg" role="dialog" aria-modal="true" aria-label="New league" onClick={close}>
-      <div className="card" onClick={(e) => e.stopPropagation()}>
-        <h2>New league</h2>
-        <div className="bar">
-          <span className="seg">
-            <button className={mode === "real" ? "on" : ""} onClick={() => { setMode("real"); setPick("tor"); }}>Real NHL 2026-27</button>
-            <button className={mode === "fictional" ? "on" : ""} onClick={() => { setMode("fictional"); setPick(fictional.teams[0]!.id); }}>Fictional league</button>
-          </span>
-        </div>
-        <p className="note">
-          {mode === "real"
-            ? "Today's NHL: real teams, rosters, contracts and prospects, with ratings built from the last three seasons, and every NHL season since 1917-18 in the record book."
-            : "A league of made-up teams and players."}
-          {" "}Your current league and its history will be replaced.
-        </p>
-        {mode === "real" && !real && !err && <p>Loading NHL data…</p>}
-        {err && <p className="msg">The NHL data couldn't load ({err}). You can still start a fictional league.</p>}
-        {divisions.map((d) => (
-          <div key={d}>
-            <h3 style={{ marginTop: 12 }}>{d}</h3>
-            <div className="teams">
-              {teamList.filter((t) => t.division === d).map((t) => (
-                <button key={t.id} className={chosen?.id === t.id ? "on" : ""} onClick={() => setPick(t.id)}>
-                  <b>{t.abbrev}</b>{t.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-        <div className="bar" style={{ position: "sticky", bottom: 0, background: "var(--bg)", paddingTop: 8 }}>
-          <button className="go" disabled={!chosen || starting} onClick={start}>{starting ? "Building the league…" : `Start as ${chosen?.abbrev ?? ""}`}</button>
-          <button onClick={close}>Cancel</button>
-        </div>
-      </div>
-    </div>
-  );
 }

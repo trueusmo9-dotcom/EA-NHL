@@ -20,6 +20,21 @@ export interface LeagueSettings {
   aiOfferRate: number;
   /** Play the AHL, CHL and NCAA game by game (off: their stats are estimated at season's end). */
   simLeagues?: boolean;
+  // ---- sim tuning (multipliers, 1 = calibrated to the NHL) ----
+  /** Chance a shot on goal goes in. */
+  tScoring?: number;
+  /** Shot attempts per game. */
+  tShots?: number;
+  /** How much goalie quality matters. */
+  tGoalies?: number;
+  /** Penalties per game. */
+  tPenalties?: number;
+  /** Hits per game. */
+  tHits?: number;
+  /** How fast young players develop. */
+  tGrowth?: number;
+  /** How fast veterans decline. */
+  tDecline?: number;
 }
 
 export const DEFAULT_LEAGUE_SETTINGS: LeagueSettings = {

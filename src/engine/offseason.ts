@@ -2,6 +2,7 @@
 //   done (awards) → startOffseason → draft → re-signing → free agency → preseason (training camp) → new season
 // Every step works on the Season object in place, so the web app and CLI share it.
 
+import { applyTuning } from "./tuning.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
 import { autoLineup, makePlayer, repairLineup, setPotential } from "./generate.js";
@@ -681,6 +682,7 @@ export interface CampChange { playerId: string; name: string; teamId: string; de
 
 /** Summer development for everyone, then everybody is a year older. */
 function trainingCamp(s: Season) {
+  applyTuning(s.settings);
   const rng = rngFor(s, 4);
   const changes: CampChange[] = [];
   for (const t of s.teams) {

@@ -10,7 +10,7 @@ import { pickList, type ClauseKind } from "./clauses.js";
 
 export type Where =
   | { kind: "team"; team: Team; minors: boolean }
-  | { kind: "fa" } | { kind: "draft" } | { kind: "retired" };
+  | { kind: "fa" } | { kind: "draft" } | { kind: "retired" } | { kind: "club" };
 
 /** The real player object (not a display copy) and where he is. */
 export function locate(s: Season, id: string): { p: Player; where: Where } | null {
@@ -26,12 +26,14 @@ export function locate(s: Season, id: string): { p: Player; where: Where } | nul
   if (d) return { p: d, where: { kind: "draft" } };
   const r = s.retired.find((x) => x.id === id);
   if (r) return { p: r, where: { kind: "retired" } };
+  const c = s.pool?.find((x) => x.id === id);
+  if (c) return { p: c, where: { kind: "club" } };
   return null;
 }
 
 /** Destination codes: a team id, "<teamId>:minors", "fa" or "ret". */
 export function whereCode(w: Where) {
-  return w.kind === "team" ? `${w.team.id}${w.minors ? ":minors" : ""}` : w.kind === "retired" ? "ret" : w.kind;
+  return w.kind === "team" ? `${w.team.id}${w.minors ? ":minors" : ""}` : w.kind === "retired" ? "ret" : w.kind;   // "fa" | "draft" | "club"
 }
 
 /** Move a player anywhere, ignoring roster and cap rules (it's the editor). */
@@ -41,12 +43,14 @@ export function editMove(s: Season, id: string, dest: string): string | null {
   const { p, where } = found;
   if (whereCode(where) === dest) return null;
   if (where.kind === "draft") return "Draft prospects can't be moved until they're drafted.";
+  if (dest === "club") return "Players can only be sent back to a club by the league itself.";
   // take him out
   if (where.kind === "team") {
     where.team.players = where.team.players.filter((x) => x.id !== id);
     where.team.reserves = (where.team.reserves ?? []).filter((x) => x.id !== id);
   } else if (where.kind === "fa") s.freeAgents = s.freeAgents.filter((x) => x.id !== id);
   else if (where.kind === "retired") { s.retired = s.retired.filter((x) => x.id !== id); p.retiredYear = undefined; }
+  else if (where.kind === "club") { s.pool = (s.pool ?? []).filter((x) => x.id !== id); p.club = undefined; }
   delete s.rfa?.[id];
   delete s.ltir?.[id];
   s.offers = (s.offers ?? []).filter((o) => ![...o.give, ...o.get].some((a) => a.kind === "player" && a.id === id));
@@ -89,6 +93,6 @@ export function afterEdit(s: Season) {
     for (const p of [...t.players, ...(t.reserves ?? [])]) syncPotential(p);
     t.lineup = repairLineup(t.lineup, t.players, injured);
   }
-  for (const p of s.freeAgents) syncPotential(p);
+  for (const p of [...s.freeAgents, ...(s.pool ?? [])]) syncPotential(p);
   computeMarket(s);
 }

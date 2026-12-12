@@ -2,6 +2,7 @@
 // standings and stat totals. Pure data in / data out, so a Season is plain JSON
 // that the web app can save and the CLI can drive.
 
+import { applyTuning } from "./tuning.js";
 import { Rng } from "./rng.js";
 import { simulateGame } from "./gameSim.js";
 import { autoLineup, generateLeague, makePlayer, repairLineup } from "./generate.js";
@@ -139,6 +140,8 @@ export interface Season {
   oldTeams?: Record<string, { name: string; abbrev: string }>;
   /** Started from the real NHL. */
   real?: boolean;
+  /** Save-slot id (older saves use the seed). */
+  saveId?: string;
   /** The sliders. */
   settings: LeagueSettings;
   /** Salary cap by season end-year (real for 2026-27 and 2027-28, drawn each off-season after). */
@@ -487,6 +490,7 @@ const KEEP_EVENTS = new Set(["goal", "penalty", "shootout", "period_end"]);
 export function simDay(season: Season): StoredGame[] {
   if (season.phase !== "regular" && season.phase !== "playoffs") return [];
   const day = season.currentDay;
+  applyTuning(season.settings);
   const rng = new Rng((season.seed ^ (day * 2654435761)) >>> 0);
 
   // heal injuries (one day passes)

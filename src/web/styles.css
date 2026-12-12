@@ -325,3 +325,11 @@ dl.info .blist { margin: 4px 0 0; padding-left: 18px }
 .lgcard:hover { outline: 2px solid var(--line) }
 .clublist { columns: 2; margin: 0; padding-left: 18px }
 .tag.mine { background: #0b3d91; color: #fff }
+
+/* main menu */
+table.saves td { vertical-align: middle; }
+table.saves form { display: inline-flex; gap: 6px; }
+.nowrap { white-space: nowrap; }
+ul.edits { list-style: none; padding: 0; margin: 0 0 12px; columns: 2; }
+ul.edits li { padding: 3px 0; break-inside: avoid; }
+ul.edits button { padding: 1px 8px; font-size: 12px; margin-left: 4px; }

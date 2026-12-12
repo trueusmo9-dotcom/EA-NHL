@@ -1,5 +1,6 @@
 // Player economics and careers: value, contracts, development, aging, retirement, scouting.
 
+import { DEV } from "./tuning.js";
 import { ensureRatingPot, scoutedOverallPot, syncPotential } from "./potentials.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
@@ -139,7 +140,8 @@ function ageCurve(age: number, goalie: boolean): number {
 export function developPlayer(p: Player, rng: Rng, devCoach = 50, goalieCoach = 50): number {
   const before = overall(p);
   const caps = ensureRatingPot(p);
-  const base = ageCurve(p.age, !!p.goalie);
+  const raw = ageCurve(p.age, !!p.goalie);
+  const base = raw * (raw > 0 ? DEV.grow : DEV.decline);
   const coach = ((p.goalie ? goalieCoach : devCoach) - 50) / 50; // -1..1
   const growing = base > 0;
   const bust = growing && rng.chance(0.06) ? -rng.int(1, 3) : 0; // the odd lost season

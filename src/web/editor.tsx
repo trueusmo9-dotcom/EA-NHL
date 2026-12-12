@@ -31,12 +31,12 @@ function toDraft(ctx: Ctx, id: string): Draft | null {
   };
 }
 
-export function Editor({ ctx }: { ctx: Ctx }) {
+export function Editor({ ctx, intro }: { ctx: Ctx; intro?: string }) {
   const [tab, setTab] = useState<"players" | "teams">("players");
   return (
     <>
-      <h2>League editor</h2>
-      <p className="note">Commissioner tools. Edits ignore roster, contract and cap rules, take effect immediately and are saved with the league.</p>
+      {!intro && <h2>League editor</h2>}
+      <p className="note">{intro ?? "Commissioner tools. Edits ignore roster, contract and cap rules, take effect immediately and are saved with this league only. To change a player for every new league, use Player database on the main menu."}</p>
       <div className="bar">
         <span className="seg">
           <button className={tab === "players" ? "on" : ""} onClick={() => setTab("players")}>Players</button>
@@ -107,7 +107,7 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
         </select>
         <ul>{list.map((x) => (
           <li key={x.id}><button className={sel === x.id ? "on" : ""} onClick={() => pick(x.id)}>
-            <span>{x.name}</span><span className="note">{x.position} · {x.age} · {teams.get(x.teamId)?.abbrev ?? ({ fa: "FA", draft: "Draft", ret: "Ret" } as Record<string, string>)[x.teamId]}</span><Rating v={overall(x)} />
+            <span>{x.name}</span><span className="note">{x.position} · {x.age} · {teams.get(x.teamId)?.abbrev ?? (x.teamId === "club" ? season.leagues?.[x.club?.league ?? ""]?.short : ({ fa: "FA", draft: "Draft", ret: "Ret" } as Record<string, string>)[x.teamId])}</span><Rating v={overall(x)} />
           </button></li>
         ))}</ul>
       </div>
@@ -127,6 +127,7 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
             <label>Fame <input type="number" min={0} max={100} value={d.fame} onChange={(e) => set({ fame: Number(e.target.value) })} /></label>
             <label className="wide">Plays for <select value={d.dest} disabled={d.dest === "draft"} onChange={(e) => set({ dest: e.target.value })}>
               {d.dest === "draft" && <option value="draft">Draft class</option>}
+              {p.club && toDraft(ctx, p.id)?.dest === "club" && <option value="club">{(() => { const l = season.leagues?.[p.club.league]; return `${l?.teams.find((t) => t.id === p.club!.team)?.name ?? "Club"} (${l?.short ?? ""}), no NHL team`; })()}</option>}
               {destOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select></label>
           </div>

@@ -82,6 +82,17 @@ Sources: HockeyTech LeagueStat (AHL, OHL, WHL, QMJHL, USHL), College Hockey News
 liiga.fi, penny-del.org, QuantHockey.com (KHL top scorers, CC BY-NC). NHL prospects in
 other European leagues are placed at their clubs from their NHL player pages.
 
+## Main menu, saves and your database
+
+The game opens on a main menu: continue the last league, load, rename or delete any save
+(each keeps its own box scores and history), or start a new one. **Player database** edits the
+real-NHL starting rosters (any player in any league: ratings, potentials, age, position,
+contract, team; plus team names). Those edits go into every new real league; saves already in
+progress keep their own players. **Default settings** are the sliders every new league starts
+with, including sim tuning (scoring, shot volume, goalie impact, penalties, hits, development
+and aging speed, all as multipliers on the NHL calibration). Each save can change its own copy
+under League > Settings.
+
 ## Quick start
 
 ```bash

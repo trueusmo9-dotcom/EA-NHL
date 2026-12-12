@@ -91,3 +91,21 @@ export const TUNING = {
   /** Effectiveness at 0 energy (at 100 energy it is 1.0). */
   minEffectiveness: 0.82,
 } as const;
+
+
+// ---- user tuning: league-settings multipliers applied on top of the calibrated values ----
+import type { LeagueSettings } from "./league.js";
+const BASE = { baseGoalChance: TUNING.baseGoalChance, baseAttemptRate: TUNING.baseAttemptRate, goalieWeight: TUNING.goalieWeight, basePenaltyRate: TUNING.basePenaltyRate, hitRate: TUNING.hitRate };
+/** Development multipliers read by developPlayer. */
+export const DEV = { grow: 1, decline: 1 };
+/** Point the engine at a league's tuning sliders (call before simming that league). */
+export function applyTuning(st?: LeagueSettings) {
+  const T = TUNING as unknown as Record<string, number>;
+  T.baseGoalChance = BASE.baseGoalChance * (st?.tScoring ?? 1);
+  T.baseAttemptRate = BASE.baseAttemptRate * (st?.tShots ?? 1);
+  T.goalieWeight = BASE.goalieWeight * (st?.tGoalies ?? 1);
+  T.basePenaltyRate = BASE.basePenaltyRate * (st?.tPenalties ?? 1);
+  T.hitRate = BASE.hitRate * (st?.tHits ?? 1);
+  DEV.grow = st?.tGrowth ?? 1;
+  DEV.decline = st?.tDecline ?? 1;
+}

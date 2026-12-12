@@ -2,7 +2,7 @@
 // the player market rankings (rating + last two seasons' value + fame).
 
 import { useMemo, useState } from "react";
-import { capFor, contractYear, drawCap, overall, Rng, type LeagueSettings, type Player } from "../engine/index.js";
+import { applyTuning, capFor, contractYear, drawCap, overall, Rng, type LeagueSettings, type Player } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { Seg } from "./stats";
@@ -25,6 +25,56 @@ const SLIDERS: Slider[] = [
   { key: "aiOfferRate", label: "Offers sent to you", min: 0, max: 3, step: 0.1, fmt: (v) => (v === 0 ? "Off" : `${v.toFixed(1)}×`), help: "1.0 is a couple of calls a week in season." },
 ];
 
+const x = (v: number) => `${v.toFixed(2)}×${Math.abs(v - 1) < 0.001 ? " · NHL-like" : ""}`;
+/** Sim tuning: multipliers on the engine's calibrated values (1 = today's NHL). Missing = 1. */
+const TUNE: Slider[] = [
+  { key: "tScoring", label: "Scoring", min: 0.6, max: 1.6, step: 0.05, fmt: x, help: "How often a shot on goal goes in. 1.25× is roughly 1980s scoring." },
+  { key: "tShots", label: "Shot volume", min: 0.7, max: 1.3, step: 0.05, fmt: x, help: "Shot attempts per game (more shots also means more goals)." },
+  { key: "tGoalies", label: "Goalie impact", min: 0.5, max: 1.5, step: 0.05, fmt: x, help: "How much a great or weak goalie changes his save percentage." },
+  { key: "tPenalties", label: "Penalties", min: 0.5, max: 1.8, step: 0.05, fmt: x, help: "Minor penalties per game, so also power plays." },
+  { key: "tHits", label: "Hits", min: 0.5, max: 1.8, step: 0.05, fmt: x, help: "Hits per game." },
+  { key: "tGrowth", label: "Young player development", min: 0.5, max: 1.6, step: 0.05, fmt: x, help: "How fast players grow toward their potential each summer." },
+  { key: "tDecline", label: "Aging decline", min: 0.5, max: 1.6, step: 0.05, fmt: x, help: "How fast veterans lose ratings each summer." },
+];
+const val = (st: LeagueSettings, k: NumKey) => (st[k] as number | undefined) ?? (k.startsWith("t") ? 1 : 0);
+const same = (a: LeagueSettings, b: LeagueSettings) =>
+  [...SLIDERS, ...TUNE].every((sl) => val(a, sl.key) === val(b, sl.key)) && (a.simLeagues !== false) === (b.simLeagues !== false);
+
+/** The sliders, for a league in progress or as the defaults for new leagues. */
+export function SettingsForm({ value, onSave, busy, showLeagues, savedNote }: {
+  value: LeagueSettings; onSave: (st: LeagueSettings) => Promise<void>; busy?: boolean; showLeagues: boolean; savedNote: string;
+}) {
+  const [draft, setDraft] = useState<LeagueSettings>({ ...value });
+  const [saved, setSaved] = useState(false);
+  const dirty = !same(draft, value);
+  const slider = (sl: Slider) => (
+    <div key={sl.key} className="slider">
+      <label htmlFor={`set-${sl.key}`}><b>{sl.label}</b> <span>{sl.fmt(val(draft, sl.key))}</span></label>
+      <input id={`set-${sl.key}`} type="range" min={sl.min} max={sl.max} step={sl.step} value={val(draft, sl.key)}
+        onChange={(e) => { setDraft({ ...draft, [sl.key]: Number(e.target.value) }); setSaved(false); }} />
+      <p className="note">{sl.help}</p>
+    </div>
+  );
+  return (
+    <section className="card setlist">
+      {SLIDERS.map(slider)}
+      {showLeagues && <label className="chk" style={{ display: "flex", gap: 8, alignItems: "center", margin: "6px 0" }}>
+        <input type="checkbox" checked={draft.simLeagues !== false} onChange={(e) => { setDraft({ ...draft, simLeagues: e.target.checked }); setSaved(false); }} />
+        <span><b>Play the AHL, CHL and NCAA game by game</b> <span className="note">Full schedules, standings and box-score stats. Off: about 3× faster sims, and their stats are estimated at season's end.</span></span>
+      </label>}
+      <h3 style={{ marginTop: 18 }}>Sim tuning</h3>
+      <p className="note">Multipliers on the engine's calibration. 1.00 everywhere reproduces today's NHL; they also apply to the minor leagues.</p>
+      {TUNE.map(slider)}
+      <div className="bar" style={{ marginTop: 8 }}>
+        <button className="go" disabled={!dirty || busy} onClick={async () => { await onSave({ ...draft }); setSaved(true); }}>Save settings</button>
+        {dirty && <button onClick={() => setDraft({ ...value })}>Undo</button>}
+        <button onClick={() => { setDraft({ ...draft, ...Object.fromEntries(TUNE.map((t) => [t.key, 1])) }); setSaved(false); }}>Reset tuning</button>
+        <span className="note" role="status">{saved && !dirty ? savedNote : dirty ? "Unsaved changes." : ""}</span>
+      </div>
+    </section>
+  );
+}
+
 /** Ten sample futures for the cap under the current sliders, as yearly % changes. */
 function preview(settings: LeagueSettings, seed: number) {
   const rows: number[][] = [];
@@ -40,44 +90,19 @@ function preview(settings: LeagueSettings, seed: number) {
 
 export function Settings({ ctx }: { ctx: Ctx }) {
   const { season } = ctx;
-  const [draft, setDraft] = useState<LeagueSettings>({ ...season.settings });
-  const [saved, setSaved] = useState(false);
-  const dirty = SLIDERS.some((s) => draft[s.key] !== season.settings[s.key]) || (draft.simLeagues !== false) !== (season.settings.simLeagues !== false);
-  const futures = useMemo(() => preview(draft, season.seed), [draft, season.seed]);
+  const futures = useMemo(() => preview(season.settings, season.seed), [season.settings, season.seed]);
   const caps = Object.entries(season.caps).map(([y, c]) => ({ year: Number(y), ...c })).sort((a, b) => a.year - b.year);
   const now = contractYear(season);
 
-  const save = async () => {
-    season.settings = { ...draft };
-    await ctx.commit();
-    setSaved(true);
-  };
 
   return (
     <>
       <h2>League settings</h2>
-      <section className="card setlist">
-        {SLIDERS.map((s) => (
-          <div key={s.key} className="slider">
-            <label htmlFor={`set-${s.key}`}><b>{s.label}</b> <span>{s.fmt(draft[s.key])}</span></label>
-            <input id={`set-${s.key}`} type="range" min={s.min} max={s.max} step={s.step} value={draft[s.key]}
-              onChange={(e) => { setDraft({ ...draft, [s.key]: Number(e.target.value) }); setSaved(false); }} />
-            <p className="note">{s.help}</p>
-          </div>
-        ))}
-        {season.leagues && <label className="chk" style={{ display: "flex", gap: 8, alignItems: "center", margin: "6px 0" }}>
-          <input type="checkbox" checked={draft.simLeagues !== false} onChange={(e) => { setDraft({ ...draft, simLeagues: e.target.checked }); setSaved(false); }} />
-          <span><b>Play the AHL, CHL and NCAA game by game</b> <span className="note">Full schedules, standings and box-score stats. Off: about 3× faster sims, and their stats are estimated at season's end.</span></span>
-        </label>}
-        <div className="bar" style={{ marginTop: 8 }}>
-          <button className="go" disabled={!dirty || ctx.busy} onClick={save}>Save settings</button>
-          {dirty && <button onClick={() => setDraft({ ...season.settings })}>Undo</button>}
-          <span className="note" role="status">{saved ? "Saved. Cap changes apply from the next off-season." : dirty ? "Unsaved changes." : ""}</span>
-        </div>
-      </section>
+      <SettingsForm value={season.settings} busy={ctx.busy} showLeagues={!!season.leagues} savedNote="Saved. Cap changes apply from the next off-season."
+        onSave={async (st) => { season.settings = st; applyTuning(st); await ctx.commit(); }} />
 
       <h3>What the cap could do</h3>
-      <p className="note">Six sample futures with these settings: the yearly change for ten seasons after 2027-28.</p>
+      <p className="note">Six sample futures with the saved settings: the yearly change for ten seasons after 2027-28.</p>
       <div className="scroll"><table className="capfut">
         <thead><tr><th className="l">Sample</th>{futures[0]!.map((_, i) => <th key={i}>Yr {i + 1}</th>)}</tr></thead>
         <tbody>{futures.map((row, k) => (
