@@ -110,7 +110,7 @@ const ENTRIES: { section: string; items: Entry[] }[] = [
       {
         term: "Season performance", tags: "performance score weighting forwards defence goalies",
         body: <>
-          Each season OFF and DEF are put on an 82-game pace, turned into standard scores among forwards or among defencemen, then weighted by position:
+          Each season OFF and DEF are put on a full-season pace, turned into standard scores among forwards or among defencemen, then weighted by position:
           forwards 70% offence and 30% defence, defencemen 45% and 55%. Goalies use GSAx per 60 games. Small samples are shrunk toward average
           (full weight at 50 games for skaters, 40 for goalies), and scores are capped between −2.5 and +3.
         </>,

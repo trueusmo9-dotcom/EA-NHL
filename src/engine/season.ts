@@ -12,7 +12,7 @@ import { updateGameRecords, type GameRecord } from "./records.js";
 import { computeAwards } from "./awards.js";
 import { overall } from "./ratings.js";
 import { elcYears } from "./rules.js";
-import { aiClause, makeElc } from "./clauses.js";
+import { aiClause, clauseActive, makeElc } from "./clauses.js";
 import { computeMarket, initialFame } from "./market.js";
 import type { DraftPick, GameEvent, GameResult, Player, Position, Staff, Team, TeamBox } from "./types.js";
 
@@ -141,14 +141,18 @@ export interface Season {
   drift?: { skater: number; goalie: number };
   /** Last day trades are allowed in the regular season. */
   tradeDeadlineDay: number;
+  /** false for leagues created on the old 82-game calendar (they switch at their next season). */
+  games84?: boolean;
   nextId: number;
 }
 
 /** First season of a new league (the league's first year ends in `year`). */
 export const FIRST_YEAR = 2027;
 
-export const GAMES_PER_TEAM = 82;
-export const REGULAR_SEASON_DAYS = 186; // early October to mid April
+export const GAMES_PER_TEAM = 84;
+/** About the first Friday of March. */
+export const TRADE_DEADLINE_DAY = 157;
+export const REGULAR_SEASON_DAYS = 194; // Sept. 29 to April 10 (2026 CBA calendar)
 export const ROUND_NAMES = ["First round", "Second round", "Conference final", "Final"];
 
 // ------------------------------------------------------------------- setup
@@ -193,7 +197,7 @@ export function newSeason(seed: number, userTeamId?: string, year = FIRST_YEAR, 
     currentDay: 0, phase: "regular", results: {}, injuries: {}, goalieLastDay: {},
     playoffs: [], callups: 0,
     history: [], gameRecords: {}, freeAgents, retired: [], news: [],
-    staffPool: makeStaffPool(rng, year), tradeDeadlineDay: 150, nextId: 1,
+    staffPool: makeStaffPool(rng, year), tradeDeadlineDay: TRADE_DEADLINE_DAY, games84: true, nextId: 1,
     ratingTargets: leagueAverages(teams),
     market,
     settings: { ...settings },
@@ -237,10 +241,10 @@ export function pickLabel(p: DraftPick, ownerId: string, abbrev: (id: string) =>
 }
 
 /**
- * NHL-format 82-game schedule:
+ * NHL 84-game schedule (2026 CBA):
  *  - other conference: 2 games (home and away)            16 x 2 = 32
  *  - own conference, other division: 3 games              8 x 3 = 24
- *  - own division: 4 games, except 2 rivals played 3 times  5 x 4 + 2 x 3 = 26
+ *  - own division: 4 games (2 home, 2 away)                7 x 4 = 28
  * Games are spread over the season with no team playing 3 days in a row.
  */
 export function buildSchedule(teams: Team[], rng: Rng, idPrefix = ""): ScheduledGame[] {
@@ -257,11 +261,7 @@ export function buildSchedule(teams: Team[], rng: Rng, idPrefix = ""): Scheduled
       let n: number;
       if (a.conference !== b.conference) n = 2;
       else if (a.division !== b.division) n = 3;
-      else {
-        const size = teams.filter((t) => t.division === a.division).length;
-        const da = divIndex.get(a.id)!, db = divIndex.get(b.id)!;
-        n = (Math.abs(da - db) === 1 || Math.abs(da - db) === size - 1) ? 3 : 4;
-      }
+      else n = 4; // 2026 CBA: every division rival four times (2 home, 2 away)
       for (let k = 0; k < n; k++) pairs.push(k % 2 === 0 ? [x, y] : [y, x]);
     }
   }
@@ -296,14 +296,19 @@ export function dayDate(season: Season, day: number): string {
   return dayToDate(season, day).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
 }
 
-/** Local calendar date of a season day (day 0 = October 7). */
+/** Opening night: Sept. 29 under the 84-game calendar; Oct. 7 for leagues started on the old 82-game one. */
+const opening = (season: Season) => (season.games84 === false ? [9, 7] : [8, 29]) as [number, number];
+
+/** Local calendar date of a season day (day 0 = opening night). */
 export function dayToDate(season: Season, day: number): Date {
-  return new Date(season.year - 1, 9, 7 + day);
+  const [m, d] = opening(season);
+  return new Date(season.year - 1, m, d + day);
 }
 
 /** Season day index of a calendar date (may be negative or past the season). */
 export function dateToDay(season: Season, d: Date): number {
-  const start = new Date(season.year - 1, 9, 7);
+  const [m, dd] = opening(season);
+  const start = new Date(season.year - 1, m, dd);
   return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - start.getTime()) / 86400000);
 }
 
@@ -371,7 +376,7 @@ export function tryActivateLtir(s: Season) {
 /** AI cap compliance: send waiver-exempt players down first, then waive the least valuable salary. */
 function makeCapRoom(s: Season, t: Team, limit: number) {
   for (let guard = 0; guard < 6 && payroll(t) > limit; guard++) {
-    const cands = t.players.filter((p) => p.contract && p.contract.clause?.kind !== "NMC" && !s.injuries[p.id] && !s.ltir[p.id] && p.contract.salary > capFor(s.year).min)
+    const cands = t.players.filter((p) => p.contract && clauseActive(s, p)?.kind !== "NMC" && !s.injuries[p.id] && !s.ltir[p.id] && p.contract.salary > capFor(s.year).min)
       .sort((a, b) => overall(a) - overall(b));
     const p = cands[0];
     if (!p) return;

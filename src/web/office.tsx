@@ -7,7 +7,7 @@ import {
   MAX_ACTIVE, moveRoster, nextPayroll, offerContract, offerSheetComp, overall, payroll, releasePlayer, resignAsk, resignPlayer,
   resolveOfferSheet, ROLE_NAMES, scoutedPotential, activeCount, setQualified, spendingLimit, STAFF_BUDGET, staffCost,
   teamMode, tradeWindow, tryActivateLtir, userOfferSheet, waiverExempt,
-  BONUS_LABEL, bonusChance, bonusEligibility, bonusText, CLAUSE_LABEL, CLAUSE_VALUE, clauseEligible, clauseText, maxBonuses,
+  BONUS_LABEL, bonusChance, bonusEligibility, bonusText, CLAUSE_LABEL, CLAUSE_VALUE, clauseActive, clauseEligible, clauseStart, clauseText, yearsToUfa, maxBonuses,
   SCHEDULE_A_EACH, type Bonus, type BonusKind, type ClauseKind, type Terms,
   type Asset, type DraftPick, type NegotiationResult, type Player, type Staff as StaffT, type StaffRole, type Team,
 } from "../engine/index.js";
@@ -61,7 +61,9 @@ const DEFAULT_TARGET: Record<BonusKind, number> = { goals: 20, assists: 30, poin
 /** Clause and bonus controls for an offer, with what each is worth to the player. */
 export function TermsEditor({ ctx, p, years, terms, set }: { ctx: Ctx; p: Player; years: number; terms: Terms; set: (t: Terms) => void }) {
   const { season } = ctx;
-  const canClause = clauseEligible(season, p);
+  const canClause = clauseEligible(season, p, years);
+  const from = clauseStart(season, p, years);
+  const later = from !== null && from > (season.phase === "regular" || season.phase === "playoffs" ? season.year : season.year + 1);
   const elig = bonusEligibility(p, years);
   const bonuses = terms.bonuses ?? [];
   const kinds = p.goalie ? G_BONUS : SK_BONUS;
@@ -74,7 +76,8 @@ export function TermsEditor({ ctx, p, years, terms, set }: { ctx: Ctx; p: Player
         <option value="">None</option>
         {(["MNTC", "NTC", "NMC"] as ClauseKind[]).map((k) => <option key={k} value={k}>{CLAUSE_LABEL[k]} (−{(CLAUSE_VALUE[k] * 100).toFixed(1)}% salary)</option>)}
       </select></label>
-      {!canClause && <span className="note">No clauses: not UFA-eligible.</span>}
+      {!canClause && <span className="note">No clause on a {years}-year deal: he's {yearsToUfa(season, p)} season{yearsToUfa(season, p) > 1 ? "s" : ""} from UFA eligibility. Make the deal longer and a clause can start then.</span>}
+      {canClause && later && terms.clause && <span className="note">The clause starts in {from! - 1}-{String(from).slice(2)}, his first UFA-eligible season, so he values it less. If he's traded before then, it's dropped.</span>}
       {elig ? (
         <div className="bonuses">
           {bonuses.map((b, i) => (
@@ -431,7 +434,7 @@ export function Trades({ ctx }: { ctx: Ctx }) {
       return (
         <label key={p.id} className={`trow ${on ? "on" : ""}`}>
           <input type="checkbox" checked={on} onChange={() => toggle(list, set, a)} />
-          <span className="tn">{p.name} <span className="note">{p.position} · {p.age}{minors ? " · minors" : ""}</span>{p.contract?.clause && <span className="tag" title={`${CLAUSE_LABEL[p.contract.clause.kind]}: he must agree to the trade`}>{p.contract.clause.kind === "MNTC" && !(p.contract.clause.list ?? []).includes(mine ? pid : season.userTeamId) ? "M-NTC (ok)" : clauseText(p.contract.clause)}</span>}</span>
+          <span className="tn">{p.name} <span className="note">{p.position} · {p.age}{minors ? " · minors" : ""}</span>{(() => { const c = clauseActive(season, p); return c && <span className="tag" title={`${CLAUSE_LABEL[c.kind]}: he must agree to the trade`}>{c.kind === "MNTC" && !(c.list ?? []).includes(mine ? pid : season.userTeamId) ? "M-NTC (ok)" : clauseText(c)}</span>; })()}</span>
           <Rating v={overall(p)} />
           <span className="note" title="Potential (your scouts)">P{pot(p)}</span>
           <span className="note">{p.contract ? `${money(p.contract.salary)}×${p.contract.years}` : "unsigned"}</span>

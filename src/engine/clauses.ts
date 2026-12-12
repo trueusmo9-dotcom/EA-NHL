@@ -17,11 +17,17 @@ import type { Contract, Player, Team } from "./types.js";
 import type { Season } from "./season.js";
 import { overall } from "./ratings.js";
 import { capFor } from "./league.js";
-import { elcYears, isUFA } from "./rules.js";
+import { elcYears, isUFA, proSeasons } from "./rules.js";
 import { hash01 } from "./players.js";
 
 export type ClauseKind = "NMC" | "NTC" | "MNTC";
-export interface Clause { kind: ClauseKind; /** M-NTC: teams he may refuse a trade to. */ list?: string[] }
+export interface Clause {
+  kind: ClauseKind;
+  /** M-NTC: teams he may refuse a trade to. */
+  list?: string[];
+  /** First season (end year) the clause is in force: an RFA's clause starts in his first UFA-eligible season. */
+  from?: number;
+}
 
 export type BonusKind = "goals" | "assists" | "points" | "gp" | "pm" | "blocks" | "wins" | "svpct" | "shutouts" | "award" | "cup";
 export interface Bonus { kind: BonusKind; target: number; amount: number }
@@ -70,8 +76,33 @@ export function checkBonuses(kind: BonusEligibility, bonuses: Bonus[], p: Player
 const sum = (bs: Bonus[]) => bs.reduce((a, b) => a + b.amount, 0);
 export const maxBonuses = (c?: Contract) => (c?.bonuses ?? []).reduce((a, b) => a + b.amount, 0);
 
-/** Is a clause allowed for this player? Same test as UFA eligibility. */
-export const clauseEligible = (s: Season, p: Player) => isUFA(s, p);
+/** Seasons until he's eligible for unrestricted free agency (27, or 7 accrued seasons). */
+export function yearsToUfa(s: Season, p: Player): number {
+  if (isUFA(s, p)) return 0;
+  return Math.max(1, Math.min(27 - p.age, 7 - proSeasons(s, p.id)));
+}
+
+/** Contract year (season end-year) a new deal starts in. */
+const startYear = (s: Season) => (s.phase === "regular" || s.phase === "playoffs" ? s.year : s.year + 1);
+
+/**
+ * Season a clause on a new deal would start: now for UFA-eligible players; for younger
+ * players, the first season he'd have been UFA-eligible, so the deal must run that long.
+ */
+export function clauseStart(s: Season, p: Player, years: number): number | null {
+  const y = yearsToUfa(s, p);
+  return years > y ? startYear(s) + y : null;
+}
+
+/** Is a clause allowed on a deal of this length? */
+export const clauseEligible = (s: Season, p: Player, years = 8) => clauseStart(s, p, years) !== null;
+
+/** Is his clause in force right now (for trades, minors and waivers)? */
+export function clauseActive(s: Season, p: Player): Clause | undefined {
+  const c = p.contract?.clause;
+  if (!c) return undefined;
+  return c.from === undefined || startYear(s) >= c.from ? c : undefined;
+}
 
 // ------------------------------------------------------------------ projection
 
@@ -121,21 +152,27 @@ export function expectedBonus(s: Season, p: Player, bonuses: Bonus[], teamId?: s
 }
 
 /** Salary a player gives up for bonuses (risk-discounted) and a clause. */
-export function concessions(s: Season, p: Player, ask: number, bonuses: Bonus[], clause: ClauseKind | null, teamId?: string) {
-  return 0.85 * expectedBonus(s, p, bonuses, teamId) + (clause ? CLAUSE_VALUE[clause] * ask : 0);
+export function concessions(s: Season, p: Player, ask: number, bonuses: Bonus[], clause: ClauseKind | null, teamId?: string, years = 1) {
+  // a clause that only starts in his UFA years is worth proportionally less
+  const share = clause ? Math.max(0, years - yearsToUfa(s, p)) / Math.max(1, years) : 0;
+  return 0.85 * expectedBonus(s, p, bonuses, teamId) + (clause ? CLAUSE_VALUE[clause] * ask * share : 0);
 }
 
 // -------------------------------------------------------------- AI contract terms
 
 /** The clause an AI team would give a player, by quality and term (over half of eligible veterans have one). */
 export function aiClause(s: Season, p: Player, years: number, teamIds: string[], salt = 0): Clause | undefined {
-  if (!clauseEligible(s, p) || years < 2) return undefined;
+  const from = clauseStart(s, p, years);
+  if (from === null || years < 2) return undefined;
   const ovr = overall(p);
+  // young players only get one on long deals that buy UFA years, and only if they're good
+  if (from > startYear(s) && ovr < 62) return undefined;
   const chance = Math.min(0.92, Math.max(0, (ovr - 43) / 15)) * (years >= 4 ? 1 : years === 3 ? 0.8 : 0.45);
   const r = hash01(`${p.id}:${s.year}:${salt}:cl`);
   if (r >= chance) return undefined;
   const kind: ClauseKind = ovr >= 68 && years >= 4 ? "NMC" : ovr >= 62 ? "NTC" : "MNTC";
-  return kind === "MNTC" ? { kind, list: pickList(p, teamIds, s.year) } : { kind };
+  const extra = from > startYear(s) ? { from } : {};
+  return kind === "MNTC" ? { kind, list: pickList(p, teamIds, s.year), ...extra } : { kind, ...extra };
 }
 
 /** A modified NTC's list: the teams he'd refuse (chosen at signing). */
@@ -227,7 +264,7 @@ export function settleBonuses(s: Season, payroll: (t: Team) => number) {
 
 /** Will he agree to a trade to this team? Deterministic for a given week so asking again doesn't re-roll. */
 export function consentsToTrade(s: Season, p: Player, fromTeamId: string, toTeamId: string, contender: (id: string) => boolean): boolean {
-  const c = p.contract?.clause;
+  const c = clauseActive(s, p);
   if (!c) return true;
   if (c.kind === "MNTC" && !(c.list ?? []).includes(toTeamId)) return true;
   let chance = c.kind === "MNTC" ? 0.45 : 0.3;
@@ -238,4 +275,5 @@ export function consentsToTrade(s: Season, p: Player, fromTeamId: string, toTeam
   return hash01(`${p.id}:${toTeamId}:${s.year}:${Math.floor(s.currentDay / 7)}:waive`) < chance;
 }
 
-export const clauseText = (c?: Clause) => (c ? (c.kind === "MNTC" ? `M-NTC (${c.list?.length ?? MNTC_TEAMS}-team list)` : c.kind) : "");
+export const clauseText = (c?: Clause) =>
+  (c ? `${c.kind === "MNTC" ? `M-NTC (${c.list?.length ?? MNTC_TEAMS}-team list)` : c.kind}${c.from ? ` from ${c.from - 1}-${String(c.from).slice(2)}` : ""}` : "");

@@ -1,5 +1,6 @@
 // Player economics and careers: value, contracts, development, aging, retirement, scouting.
 
+import { ensureRatingPot, scoutedOverallPot, syncPotential } from "./potentials.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
 import type { Player, SkaterRatings } from "./types.js";
@@ -22,11 +23,7 @@ const hashNormal = (s: string) => {
 
 /** Potential as a team's scouts see it: the truth plus noise that shrinks with scout quality. */
 export function scoutedPotential(p: Player, teamId: string, scoutRating: number): number {
-  const truth = p.potential ?? overall(p);
-  const sd = Math.max(1, (100 - scoutRating) / 7);
-  // older players are known quantities
-  const certainty = p.age >= 25 ? 0.25 : p.age >= 22 ? 0.6 : 1;
-  return clampR(truth + hashNormal(p.id + teamId) * sd * certainty);
+  return scoutedOverallPot(p, teamId, scoutRating);
 }
 
 /** How much a player is worth to a team, in rough "rating points above replacement". */
@@ -141,29 +138,37 @@ function ageCurve(age: number, goalie: boolean): number {
  */
 export function developPlayer(p: Player, rng: Rng, devCoach = 50, goalieCoach = 50): number {
   const before = overall(p);
-  const pot = p.potential ?? before;
+  const caps = ensureRatingPot(p);
   const base = ageCurve(p.age, !!p.goalie);
   const coach = ((p.goalie ? goalieCoach : devCoach) - 50) / 50; // -1..1
-  // growth slows near the ceiling; decline isn't affected by potential
-  const room = pot - before;
-  const growth = base > 0 ? base * Math.max(0.1, Math.min(1.3, 0.3 + room / 12)) * (1 + 0.35 * coach) : base * (1 - 0.15 * coach);
-  const bust = base > 0 && rng.chance(0.06) ? -rng.int(1, 3) : 0; // the odd lost season
-  const step = (x: number, weight = 1) => clampR(x + growth * weight + bust + rng.normal(0, 1.6));
+  const growing = base > 0;
+  const bust = growing && rng.chance(0.06) ? -rng.int(1, 3) : 0; // the odd lost season
+  // each rating grows by how much room it has left under its own ceiling; decline ignores potential
+  const rate = (k: string, x: number) => growing
+    ? base * Math.max(0.1, Math.min(1.3, 0.3 + Math.max(0, (caps[k] ?? x) - x) / 12)) * (1 + 0.35 * coach)
+    : base * (1 - 0.15 * coach);
+  let key = "";
+  const step = (x: number, weight = 1) => clampR(x + rate(key, x) * weight + bust + rng.normal(0, 1.6));
+  const growth = growing ? 1 : -1;
 
   if (p.goalie) {
     const g = p.goalie;
-    g.goaltending = step(g.goaltending);
-    g.rebound = step(g.rebound, 0.9);
-    g.endurance = step(g.endurance, growth < 0 ? 1.2 : 0.6);
+    key = "goaltending"; g.goaltending = step(g.goaltending);
+    key = "rebound"; g.rebound = step(g.rebound, 0.9);
+    key = "endurance"; g.endurance = step(g.endurance, growth < 0 ? 1.2 : 0.6);
   } else {
     const r = p.skater!;
     const w: Record<keyof SkaterRatings, number> = growth < 0
       ? { shooting: 0.7, passing: 0.5, skating: 1.4, defense: 0.8, physical: 1.2, faceoffs: 0.3, discipline: -0.3, endurance: 1.3 }
       : { shooting: 1, passing: 1, skating: 1, defense: 1, physical: 0.9, faceoffs: 0.8, discipline: 0.3, endurance: 0.8 };
-    for (const k of Object.keys(w) as (keyof SkaterRatings)[]) r[k] = step(r[k], w[k]);
+    for (const k of Object.keys(w) as (keyof SkaterRatings)[]) { key = k; r[k] = step(r[k], w[k]); }
   }
-  // potential drifts toward reality once a player is established
-  if (p.age >= 24) p.potential = Math.max(overall(p), Math.round(((p.potential ?? before) + overall(p)) / 2));
+  // ceilings drift toward reality once a player is established
+  if (p.age >= 24) {
+    const cur = (p.goalie ?? p.skater) as unknown as Record<string, number>;
+    for (const k of Object.keys(caps)) caps[k] = Math.round((caps[k]! + cur[k]!) / 2);
+  }
+  syncPotential(p);
   return overall(p) - before;
 }
 

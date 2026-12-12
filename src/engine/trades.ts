@@ -7,7 +7,7 @@
 //   rebuilding — wants youth and picks, discounts veterans
 // That difference in needs is what makes AI teams trade with each other.
 
-import { consentsToTrade } from "./clauses.js";
+import { clauseActive, consentsToTrade } from "./clauses.js";
 import { overall } from "./ratings.js";
 import { askingSalary, playerValue, scoutedPotential } from "./players.js";
 import { addNews, dailyHooks, payroll, standings, type Season, type TradeOffer } from "./season.js";
@@ -98,7 +98,7 @@ export function tradeConstraints(s: Season, aId: string, bId: string, aGives: As
   const contender = (id: string) => teamMode(s, id) === "contender";
   for (const [from, to, out] of [[A, B, outA], [B, A, outB]] as const) {
     for (const p of out) {
-      const c = p.contract?.clause;
+      const c = clauseActive(s, p);
       if (c && !consentsToTrade(s, p, from.id, to.id, contender))
         return `${p.name} won't waive his ${c.kind === "MNTC" ? `modified no-trade clause (${to.abbrev} is on his list)` : c.kind === "NMC" ? "no-movement clause" : "no-trade clause"} to go to ${to.name}.`;
     }
@@ -141,6 +141,8 @@ function transfer(s: Season, aId: string, bId: string, aGives: Asset[], bGives: 
         (active ? to.players : (to.reserves ??= [])).push(p);
         if (s.injuries[p.id]) s.injuries[p.id]!.teamId = to.id;
         if (s.ltir?.[p.id]) s.ltir[p.id]!.teamId = to.id;
+        // a clause that hasn't started yet is dropped when he's traded (CBA)
+        if (p.contract?.clause && !clauseActive(s, p)) delete p.contract.clause;
         names.push(`${p.name} (${p.position}, ${overall(p)})`);
       } else {
         from.picks = (from.picks ?? []).filter((x) => !samePick(x, a.pick));

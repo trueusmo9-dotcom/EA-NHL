@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  bonusText, clauseText, dayDate, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
+  bonusText, CLAUSE_LABEL, clauseText, dayDate, ratingKeys, ratingsOf, RATING_LABEL, scoutedRatingPot, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
   type GoalieSeason, type SkaterSeason, type TeamTotals,
 } from "../engine/index.js";
 import { seasonLabel } from "./App";
@@ -263,9 +263,7 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
   const po = useMemo(() => (season.phase !== "regular" ? playerStats(season, true) : null), [version]);
   /* eslint-enable react-hooks/exhaustive-deps */
   const inj = season.injuries[id];
-  const ratings: [string, number][] = p.goalie
-    ? [["Goaltending", p.goalie.goaltending], ["Rebound control", p.goalie.rebound], ["Endurance", p.goalie.endurance]]
-    : SK_RATINGS.map(([k, l]) => [l, p.skater![k] ?? 0]);
+  const scoutPots = scoutedRatingPot(p, user.id, user.staff?.scout.rating ?? 50);
 
   return (
     <>
@@ -287,38 +285,63 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
       <div className="grid" style={{ marginBottom: 20 }}>
         <div className="card">
           <h3>Ratings</h3>
-          {ratings.map(([label, v]) => (
-            <div key={label} className="rbar">
-              <span>{label}</span>
-              <span className="track"><span style={{ width: `${v}%`, background: `hsl(${Math.max(0, Math.min(130, ((v - 35) / 45) * 130))} 60% 45%)` }} /></span>
-              <b>{v}</b>
-            </div>
-          ))}
-          <p className="note" style={{ marginBottom: 0 }}>50 is an average NHL regular.</p>
+          <div className="rlegend note"><span className="sw cur" /> Now <span className="sw potsw" /> Potential (your scouts)</div>
+          {ratingKeys(p).map((k) => {
+            const v = ratingsOf(p)[k]!, cap = scoutPots[k] ?? v;
+            const hue = (x: number) => `hsl(${Math.max(0, Math.min(130, ((x - 35) / 45) * 130))} 60% 45%)`;
+            return (
+              <div key={k} className="rbar">
+                <span>{RATING_LABEL[k]}</span>
+                <span className="track">
+                  <span className="potbar" style={{ width: `${cap}%`, background: hue(cap) }} />
+                  <span style={{ width: `${v}%`, background: hue(v) }} />
+                </span>
+                <b>{v}{cap > v && <small className="potnum"> ▸ {cap}</small>}</b>
+              </div>
+            );
+          })}
+          <p className="note" style={{ marginBottom: 0 }}>50 is an average NHL regular. The faded part of each bar is how far your scouts think that rating can grow; their accuracy depends on your scout and the player's age.</p>
         </div>
         {p.goalie ? <GoalieSummary ctx={ctx} id={id} po={po} /> : <SkaterSummary ctx={ctx} id={id} po={po} />}
       </div>
 
-      <div className="card" style={{ marginBottom: 20 }}>
-        <h3>Contract &amp; market</h3>
-        <KeyFigures items={[
-          ["Contract", p.contract ? `$${p.contract.salary.toFixed(2)}M × ${p.contract.years} yr${p.contract.elc ? " (ELC)" : ""}` : "None"],
-          ["Clause", p.contract?.clause ? clauseText(p.contract.clause) : "None"],
-          ["Bonuses", p.contract?.bonuses?.length ? `up to $${maxBonuses(p.contract).toFixed(2)}M` : "None"],
-          ...((p.careerBonuses ?? 0) > 0 ? [["Career bonuses earned", `$${p.careerBonuses!.toFixed(2)}M`] as [string, ReactNode]] : []),
-          ["Status", season.rfa?.[id] ? `RFA${season.rfa[id]!.qualified ? `, qualified $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : p.contract && p.contract.years > 1 ? "Signed" : isUFA(season, p) ? "UFA when it expires" : "RFA when it expires"],
-          ["Waivers", waiverExempt(season, p, ctx.stats.skaters.get(id)?.gp ?? ctx.stats.goalies.get(id)?.gp ?? 0) ? "Exempt" : "Required"],
-          ["Market rank", p.market?.rank ? `#${p.market.rank}` : "–"],
-          ["Fame", p.fame !== undefined ? Math.round(p.fame) : "–"],
-          ...(p.market ? [
-            [p.goalie ? "GSAx (2 seasons)" : "Value OFF / DEF", p.goalie ? p.market.def.toFixed(1) : `${p.market.off.toFixed(1)} / ${p.market.def.toFixed(1)}`] as [string, ReactNode],
-            ["Rating · perf · fame", `${p.market.ratingZ.toFixed(2)} · ${p.market.perfZ.toFixed(2)} · ${p.market.fameZ.toFixed(2)}`] as [string, ReactNode],
-          ] : []),
-          ...(season.ltir?.[id] ? [["LTIR relief", `$${season.ltir[id]!.relief.toFixed(2)}M`] as [string, ReactNode]] : []),
-        ]} />
-        {p.contract?.bonuses?.length ? <p className="note">Bonus terms: {p.contract.bonuses.map(bonusText).join(" · ")}{p.contract.earned ? ` · earned $${p.contract.earned.toFixed(2)}M last season` : ""}</p> : null}
-        {p.contract?.clause?.kind === "MNTC" && <p className="note">Teams on his no-trade list: {(p.contract.clause.list ?? []).map((id) => teams.get(id)?.abbrev).filter(Boolean).join(", ")}</p>}
-        <p className="note" style={{ marginBottom: 0 }}>Rating, performance and fame are standard scores (0 = league average). They set his market rank and his asking price.</p>
+      <div className="grid" style={{ marginBottom: 20 }}>
+        <div className="card">
+          <h3>Contract</h3>
+          <dl className="info">
+            <dt>Cap hit</dt><dd>{p.contract ? <><b>${p.contract.salary.toFixed(2)}M</b> × {p.contract.years} yr{p.contract.years === 1 ? "" : "s"} left{p.contract.elc ? " · entry-level" : ""}</> : "No contract"}</dd>
+            <dt>Status</dt><dd>{season.rfa?.[id] ? `Restricted free agent${season.rfa[id]!.qualified ? ` · qualified at $${season.rfa[id]!.qo.toFixed(2)}M` : ""}` : !p.contract ? (p.teamId === "fa" ? "Free agent" : "–") : `${isUFA(season, p) ? "Unrestricted" : "Restricted"} free agent when it expires`}</dd>
+            <dt>Clause</dt><dd>{p.contract?.clause ? <>{CLAUSE_LABEL[p.contract.clause.kind]}{p.contract.clause.from ? ` (starts ${p.contract.clause.from - 1}-${String(p.contract.clause.from).slice(2)})` : ""}{p.contract.clause.kind === "MNTC" && <div className="note">Can block: {(p.contract.clause.list ?? []).map((t) => teams.get(t)?.abbrev).filter(Boolean).join(", ")}</div>}</> : "None"}</dd>
+            <dt>Bonuses</dt><dd>{p.contract?.bonuses?.length ? <>Up to ${maxBonuses(p.contract).toFixed(2)}M<ul className="blist note">{p.contract.bonuses.map((b, i) => <li key={i}>{bonusText(b)}</li>)}</ul>{p.contract.earned ? <div className="note">Earned ${p.contract.earned.toFixed(2)}M last season</div> : null}</> : "None"}</dd>
+            {(p.careerBonuses ?? 0) > 0 && <><dt>Career bonuses</dt><dd>${p.careerBonuses!.toFixed(2)}M earned</dd></>}
+            <dt>Waivers</dt><dd>{waiverExempt(season, p, ctx.stats.skaters.get(id)?.gp ?? ctx.stats.goalies.get(id)?.gp ?? 0) ? "Exempt" : "Must clear waivers to go to the minors"}</dd>
+            {season.ltir?.[id] && <><dt>LTIR relief</dt><dd>${season.ltir[id]!.relief.toFixed(2)}M</dd></>}
+          </dl>
+        </div>
+        <div className="card">
+          <h3>Market value</h3>
+          <dl className="info">
+            <dt>League rank</dt><dd>{p.market?.rank ? <b>#{p.market.rank}</b> : "Unranked"}{p.market?.rank ? <span className="note"> of all NHL players</span> : null}</dd>
+            <dt>Fame</dt><dd><span className="meter fame"><span style={{ width: `${p.fame ?? 0}%` }} /></span> {Math.round(p.fame ?? 0)} / 100</dd>
+            {season.history.length === 0 && <><dt>Performance</dt><dd className="note">No completed seasons yet: value and performance fill in after the first off-season.</dd></>}
+            {p.market && season.history.length > 0 && (p.goalie
+              ? <><dt>Goals saved above expected</dt><dd>{p.market.def.toFixed(1)} <span className="note">(last 2 seasons)</span></dd></>
+              : <><dt>Offensive value</dt><dd>{p.market.off.toFixed(1)} <span className="note">goals added (last 2 seasons)</span></dd>
+                <dt>Defensive value</dt><dd>{p.market.def.toFixed(1)} <span className="note">goals saved (last 2 seasons)</span></dd></>)}
+          </dl>
+          {p.market && (
+            <div className="zrows">
+              {([["Rating", p.market.ratingZ, "50%"], ["Performance", p.market.perfZ, "30%"], ["Fame", p.market.fameZ, "20%"]] as const).map(([l, z, w]) => (
+                <div key={l} className="zrow">
+                  <span>{l} <small className="note">{w}</small></span>
+                  <span className="ztrack"><i /><span className={z < 0 ? "neg" : ""} style={{ left: `${50 + Math.min(0, z) * 16}%`, width: `${Math.abs(z) * 16}%` }} /></span>
+                  <b>{z > 0 ? "+" : ""}{z.toFixed(2)}</b>
+                </div>
+              ))}
+              <p className="note" style={{ margin: "6px 0 0" }}>How he compares with the league (0 = average, +1 very good, +2 elite). The weighted mix sets his rank and asking salary.</p>
+            </div>
+          )}
+        </div>
       </div>
 
       <Career ctx={ctx} id={id} />

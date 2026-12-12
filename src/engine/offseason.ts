@@ -10,8 +10,9 @@ import {
 } from "./players.js";
 import { makeStaffPool, STAFF_BUDGET, staffCost } from "./staff.js";
 import { drawCap } from "./league.js";
+import { resetRatingPot, syncPotential } from "./potentials.js";
 import {
-  aiClause, aiVeteranBonuses, BONUS_CUSHION, bonusEligibility, checkBonuses, clauseEligible, concessions, makeElc,
+  aiClause, aiVeteranBonuses, BONUS_CUSHION, bonusEligibility, checkBonuses, clauseActive, clauseEligible, clauseStart, concessions, yearsToUfa, makeElc,
   maxBonuses, pickList, settleBonuses, type Bonus, type ClauseKind,
 } from "./clauses.js";
 import { computeMarket, goalieValue, leagueCA60, updateFame, valueMetrics } from "./market.js";
@@ -20,7 +21,7 @@ import {
 } from "./rules.js";
 import { tryActivateLtir } from "./season.js";
 import {
-  addNews, buildSchedule, leagueAverages, newId, payroll, playerStats, standings,
+  addNews, buildSchedule, TRADE_DEADLINE_DAY, leagueAverages, newId, payroll, playerStats, standings,
   type ArchivedGoalie, type ArchivedSkater, type DraftSlot, type OfferSheet, type Season, type SeasonArchive,
 } from "./season.js";
 import type { Player, Position, Staff, Team } from "./types.js";
@@ -191,6 +192,7 @@ function generateDraftClass(s: Season, rng: Rng): Player[] {
     const room = (age === 18 ? rng.int(14, 26) : rng.int(11, 22)) * Math.min(1, pot / 65);
     const p = makePlayer(rng, pos, pot - room, newId(s, "d"), age);
     p.potential = Math.max(overall(p) + 3, Math.min(95, pot));
+    resetRatingPot(p);
     out.push(p);
   }
   return out;
@@ -481,7 +483,7 @@ export interface Terms { clause?: ClauseKind | null; bonuses?: Bonus[] }
 
 /** Eligibility checks for clauses and bonuses (CBA rules). */
 export function checkTerms(s: Season, p: Player, years: number, terms: Terms): string | null {
-  if (terms.clause && !clauseEligible(s, p)) return `${p.name} isn't eligible for a ${terms.clause === "MNTC" ? "modified no-trade" : terms.clause === "NMC" ? "no-movement" : "no-trade"} clause: only players eligible for unrestricted free agency (27+ or 7 seasons) can have one.`;
+  if (terms.clause && !clauseEligible(s, p, years)) return `${p.name} isn't eligible yet for a ${terms.clause === "MNTC" ? "modified no-trade" : terms.clause === "NMC" ? "no-movement" : "no-trade"} clause: clauses only apply in seasons when he's eligible for unrestricted free agency (27+ or 7 seasons). He's ${yearsToUfa(s, p)} season${yearsToUfa(s, p) > 1 ? "s" : ""} away, so the deal has to run longer than that.`;
   return checkBonuses(bonusEligibility(p, years), terms.bonuses ?? [], p);
 }
 
@@ -495,9 +497,11 @@ function bonusCushionOk(s: Season, t: Team, salary: number, bonuses: Bonus[]) {
 
 function applyTerms(s: Season, p: Player, c: { salary: number; years: number }, terms: Terms) {
   const k = terms.clause;
+  const from = k ? clauseStart(s, p, c.years) : null;
+  const later = from !== null && from > (s.phase === "regular" || s.phase === "playoffs" ? s.year : s.year + 1) ? { from } : {};
   p.contract = {
     salary: c.salary, years: c.years,
-    ...(k ? { clause: k === "MNTC" ? { kind: k, list: pickList(p, s.teams.map((t) => t.id), s.year) } : { kind: k } } : {}),
+    ...(k ? { clause: k === "MNTC" ? { kind: k, list: pickList(p, s.teams.map((t) => t.id), s.year), ...later } : { kind: k, ...later } } : {}),
     ...(terms.bonuses?.length ? { bonuses: terms.bonuses.map((b) => ({ ...b })) } : {}),
   };
 }
@@ -528,7 +532,7 @@ export function respond(s: Season, teamId: string, p: Player, ask: { salary: num
   const termErr = checkTerms(s, p, years, terms);
   if (termErr) return { ok: false, message: termErr };
   const base = ask.salary * (1 + 0.025 * Math.abs(years - ask.years));
-  const give = concessions(s, p, base, terms.bonuses ?? [], terms.clause ?? null, teamId);
+  const give = concessions(s, p, base, terms.bonuses ?? [], terms.clause ?? null, teamId, years);
   const need = Math.min(max, Math.max(min, Math.round((base - give) * 20) / 20));
   if (salary >= need * 0.97) return { ok: true, message: "" };
   if (salary < need * 0.85) s.talks[key] = strikes + 1;
@@ -585,7 +589,7 @@ export function aiRosterMoves(s: Season, autoUser = false) {
     // promote prospects who are better than the worst player at their position
     for (const r of [...(t.reserves ?? [])].sort((a, b) => overall(b) - overall(a))) {
       const same = t.players.filter((p) => group(p) === group(r));
-      const movable = same.filter((p) => p.contract?.clause?.kind !== "NMC");
+      const movable = same.filter((p) => clauseActive(s, p)?.kind !== "NMC");
       const worst = movable.reduce((w, p) => (overall(p) < overall(w) ? p : w), movable[0]!);
       if (r.age >= 20 && worst && overall(r) >= overall(worst) + 3) {
         r.contract ??= makeElc(s, r, contractYear(s));
@@ -698,12 +702,15 @@ function recentre(s: Season) {
       const r = p.skater;
       r.shooting = adj(r.shooting, dSk); r.passing = adj(r.passing, dSk); r.skating = adj(r.skating, dSk);
       r.defense = adj(r.defense, dSk); r.physical = adj(r.physical, dSk); r.faceoffs = adj(r.faceoffs, dSk);
+      if (p.ratingPot) for (const k of ["shooting", "passing", "skating", "defense", "physical", "faceoffs"]) if (p.ratingPot[k] !== undefined) p.ratingPot[k] = adj(p.ratingPot[k]!, dSk);
       if (p.potential) p.potential = adj(p.potential, dSk);
     } else if (p.goalie) {
       p.goalie.goaltending = adj(p.goalie.goaltending, dG); p.goalie.rebound = adj(p.goalie.rebound, dG);
+      if (p.ratingPot) for (const k of ["goaltending", "rebound"]) if (p.ratingPot[k] !== undefined) p.ratingPot[k] = adj(p.ratingPot[k]!, dG);
       if (p.potential) p.potential = adj(p.potential, dG);
     }
-    if (p.potential !== undefined) p.potential = Math.max(p.potential, overall(p));
+    if (p.ratingPot) syncPotential(p);
+    else if (p.potential !== undefined) p.potential = Math.max(p.potential, overall(p));
   }
 }
 
@@ -737,6 +744,8 @@ export function startNewSeason(s: Season) {
   s.year++;
   s.schedule = buildSchedule(s.teams, rngFor(s, 5), `${s.year}-`);
   s.dayCount = Math.max(...s.schedule.map((g) => g.day)) + 1;
+  s.games84 = true;
+  s.tradeDeadlineDay = TRADE_DEADLINE_DAY;
   s.currentDay = 0;
   s.results = {};
   s.injuries = {};
@@ -783,7 +792,7 @@ export function moveRoster(s: Season, playerId: string, toActive: boolean): stri
   } else {
     const p = t.players.find((x) => x.id === playerId);
     if (!p) return "Not on the active roster.";
-    if (p.contract?.clause?.kind === "NMC") return `${p.name} has a no-movement clause: he can't be sent to the minors or put on waivers without his consent, and he won't give it.`;
+    if (clauseActive(s, p)?.kind === "NMC") return `${p.name} has a no-movement clause: he can't be sent to the minors or put on waivers without his consent, and he won't give it.`;
     const g = group(p);
     if (t.players.filter((x) => group(x) === g).length <= (g === "F" ? 12 : g === "D" ? 6 : 2)) return "You'd be left without enough players at that position.";
     t.players.splice(t.players.indexOf(p), 1);

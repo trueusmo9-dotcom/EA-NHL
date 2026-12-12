@@ -2,7 +2,7 @@
 // (single game top 10 with box scores, single season, career, team).
 
 import { useMemo, useState, type ReactNode } from "react";
-import { AWARD_INFO, GAME_RECORDS, type ArchivedGoalie, type ArchivedSkater, type GameRecord, type Season } from "../engine/index.js";
+import { AWARD_INFO, GAMES_PER_TEAM, GAME_RECORDS, type ArchivedGoalie, type ArchivedSkater, type GameRecord, type Season } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { PLink, sessionGet, sessionSet } from "./views";
@@ -265,7 +265,7 @@ export function recordWatch(ctx: Ctx): { text: string; id: string }[] {
     const rec = past.reduce((b, s) => (s[key] > b[key] ? s : b), past[0]!);
     for (const s of stats.skaters.values()) {
       if (s.gp < 20) continue;
-      const pace = Math.round((s[key] / s.gp) * 82);
+      const pace = Math.round((s[key] / s.gp) * GAMES_PER_TEAM);
       if (pace > rec[key]) out.push({ id: s.playerId, text: `${players.get(s.playerId)?.name} is on pace for ${pace} ${label} (record: ${rec[key]}, ${rec.name}, ${seasonLabel(season.history.find((h) => h.skaters.includes(rec))!.year)})` });
     }
   }

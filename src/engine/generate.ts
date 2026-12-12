@@ -1,5 +1,6 @@
 // Fictional league generator + automatic lineup builder.
 
+import { resetRatingPot } from "./potentials.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
 import type { Lineup, Player, Position, SkaterRatings, Team } from "./types.js";
@@ -90,6 +91,7 @@ export function setPotential(p: Player, rng: Rng) {
   const ovr = overall(p);
   const room = p.age <= 19 ? rng.int(6, 16) : p.age <= 21 ? rng.int(3, 11) : p.age <= 23 ? rng.int(1, 7) : p.age <= 25 ? rng.int(0, 3) : 0;
   p.potential = Math.min(95, ovr + room);
+  resetRatingPot(p);
 }
 
 const PREF: Record<"C" | "LW" | "RW" | "D", Position[]> = {

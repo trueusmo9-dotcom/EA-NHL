@@ -43,6 +43,8 @@ export interface Player {
   signedYear?: number;
   /** How well known he is around the league, 0–100. */
   fame?: number;
+  /** Ceiling for each individual rating (see potentials.ts). */
+  ratingPot?: Record<string, number>;
   /** Days on injured reserve last season (100+ makes him eligible for bonuses). */
   lastIrDays?: number;
   /** Performance bonuses earned over his career ($M). */

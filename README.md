@@ -4,13 +4,15 @@ A hockey management sim in the spirit of Football Manager / Hockey Legacy Manage
 
 **Current stage:** v0.6, a multi-season hockey GM game in a fictional 32-team league:
 
-- **Seasons:** NHL-format 82-game schedule, division + wild-card playoffs, injuries, goalie rotation
+- **Seasons:** NHL-format 84-game schedule (2026 CBA), division + wild-card playoffs, injuries, goalie rotation
 - **Careers:** awards, retirements, player development by age and hidden potential, league history
 - **Front office:** contracts on the real 2026–27/2027–28 cap ($104M / $113.5M), then a randomly drawn cap each year; negotiation with counter-offers; free agency; trades with AI GMs, AI-to-AI trades and AI offers to you; minors and call-ups, buyouts
 - **CBA rules:** NMC / NTC / modified NTC (players must agree to trades), performance bonuses with the 7.5% cushion and bonus overage, 7-year re-sign and 6-year free-agent term limits, IR and LTIR (new-CBA relief cap, compliance to activate), waivers with the exemption table, 50-contract limit, 23-man roster, ELC length by age, RFA/UFA, qualifying offers, arbitration, offer sheets with compensation tiers, 10% summer overage, age-based buyouts
 - **Market value:** player rankings and salary asks blend rating (50%), last two seasons' value to the team (30%: offensive and defensive value, weighted by position; GSAx for goalies) and fame (20%)
 - **Tactics:** team style, forecheck, physicality, line matching
 - **Settings:** sliders for cap growth, cap randomness, injury frequency, AI trading and AI offers
+- **Potential:** every rating has its own ceiling (a prospect can be an elite shooter with little defensive upside); scouts see them with error
+- **League editor:** change any player's ratings, per-rating potential, age, position, fame, contract, clause and team; rename teams
 - **Draft:** NHL-style lottery, 7 rounds, scouting-dependent potential estimates
 - **Staff:** head coach, development coach, goalie coach, scout
 - **Record book:** all-time top-10 single-game performances (box scores kept forever), single-season, career and team records

@@ -52,6 +52,8 @@ export async function loadSeason(): Promise<Season | null> {
     const meta = await result(tx.objectStore("league").get("current")) as Season | undefined;
     if (!meta || meta.version !== 5) return null;
     useCapTable(meta.caps);
+    // leagues saved before the 84-game calendar keep their 82-game season until it ends
+    if (meta.games84 === undefined) meta.games84 = meta.schedule.length >= 32 * 84 / 2;
     const lid = leagueId(meta);
     const keys = await result(tx.objectStore("games").index("league").getAllKeys(lid)) as string[];
     const prefix = `${lid}:${meta.year}-`;

@@ -12,6 +12,7 @@ import { Contracts, Draft, FreeAgents, Staff, Trades } from "./office";
 import { History, Records, SeasonPage } from "./history";
 import { Rankings, Settings } from "./league";
 import { Glossary } from "./glossary";
+import { Editor } from "./editor";
 
 export interface Ctx {
   season: Season;
@@ -35,12 +36,12 @@ const NAV: [string, string, string[]][] = [
   ["lines", "Team", ["lines", "roster", "contracts", "staff"]],
   ["stats", "Stats", ["stats", "leaders", "rankings", "glossary"]],
   ["trades", "Front office", ["trades", "freeagents", "draft"]],
-  ["history", "League", ["history", "records", "settings"]],
+  ["history", "League", ["history", "records", "settings", "editor"]],
 ];
 const SUB: Record<string, string> = {
   lines: "Lines", roster: "Roster", contracts: "Contracts", staff: "Staff", stats: "Stats", leaders: "Leaders",
   trades: "Trades", freeagents: "Free agents", draft: "Draft", history: "Seasons", records: "Records",
-  settings: "Settings", rankings: "Rankings", glossary: "How it's calculated",
+  settings: "Settings", rankings: "Rankings", glossary: "How it's calculated", editor: "Editor",
 };
 
 const readHash = () => location.hash.replace(/^#/, "") || "home";
@@ -183,7 +184,7 @@ function Game({ season, onNew }: { season: Season; onNew: (s: Season) => void })
     roster: <Roster ctx={ctx} />, lines: <Lines ctx={ctx} commit={commit} />, contracts: <Contracts ctx={ctx} />,
     staff: <Staff ctx={ctx} />, stats: <Stats ctx={ctx} />, leaders: <Leaders ctx={ctx} />, trades: <Trades ctx={ctx} />,
     freeagents: <FreeAgents ctx={ctx} />, draft: <Draft ctx={ctx} />, history: <History ctx={ctx} />, records: <Records ctx={ctx} />,
-    settings: <Settings ctx={ctx} />, rankings: <Rankings ctx={ctx} />, glossary: <Glossary ctx={ctx} />,
+    settings: <Settings ctx={ctx} />, rankings: <Rankings ctx={ctx} />, glossary: <Glossary ctx={ctx} />, editor: <Editor ctx={ctx} />,
   } as Record<string, JSX.Element>)[route] ?? <Home ctx={ctx} />;
 
   return (

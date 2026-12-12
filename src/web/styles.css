@@ -276,3 +276,44 @@ tr.me td { background: color-mix(in srgb, var(--line) 60%, transparent) }
 .frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 4px }
 .frac > span:last-child { padding: 0 4px }
 .terms .bonuses > button { align-self: flex-start }
+
+/* player page: ratings with potential, contract & market */
+.rbar { grid-template-columns: 120px minmax(0, 1fr) 64px }
+.rbar .track { position: relative }
+.rbar .track span { position: absolute; left: 0; top: 0 }
+.rbar .track .potbar { opacity: .3 }
+.potnum { font-weight: 500; color: var(--muted, #667) }
+.rlegend { display: flex; gap: 6px; align-items: center; margin: -4px 0 8px }
+.rlegend .sw { width: 14px; height: 8px; border-radius: 3px; background: hsl(90 60% 45%); display: inline-block; margin-left: 8px }
+.rlegend .sw:first-child { margin-left: 0 }
+.rlegend .potsw { opacity: .3 }
+dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 15px }
+dl.info dt { color: var(--muted, #667); font-size: 13px; padding-top: 2px }
+dl.info dd { margin: 0 }
+dl.info .blist { margin: 4px 0 0; padding-left: 18px }
+.meter.fame { display: inline-block; width: 120px; height: 8px; vertical-align: middle; margin: 0 6px 0 0 }
+.meter.fame span { background: #d89b00 }
+.zrows { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px }
+.zrow { display: grid; grid-template-columns: 120px minmax(0, 1fr) 52px; gap: 10px; align-items: center; padding: 3px 0 }
+.zrow b { text-align: right; font-variant-numeric: tabular-nums }
+.ztrack { position: relative; height: 10px; background: var(--line); border-radius: 5px }
+.ztrack i { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .5 }
+.ztrack span { position: absolute; top: 0; height: 100%; background: #1b8a3a; border-radius: 5px }
+.ztrack span.neg { background: var(--red) }
+@media (max-width: 640px) { dl.info { grid-template-columns: 1fr } dl.info dt { padding-top: 6px } }
+
+/* league editor */
+.editor { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start }
+.elist { display: flex; flex-direction: column; gap: 8px; max-height: 80vh }
+.elist input, .elist select, .eform input, .eform select { font: inherit; min-height: 36px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 8px }
+.elist ul { list-style: none; margin: 0; padding: 0; overflow: auto }
+.elist li button { width: 100%; display: grid; grid-template-columns: 1fr auto 36px; gap: 8px; align-items: center; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px; cursor: pointer; color: inherit; font: inherit; min-height: 40px }
+.elist li button:hover, .elist li button.on { background: color-mix(in srgb, var(--line) 70%, transparent) }
+.egrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 16px; margin-bottom: 8px }
+.egrid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted, #667) }
+.egrid label input, .egrid label select { color: var(--ink); font-size: 15px }
+.egrid label.chk { flex-direction: row; align-items: center; color: var(--ink) }
+.egrid .wide { grid-column: span 2 }
+.eform h4 { margin: 16px 0 6px }
+.etable input { width: 70px; text-align: right }
+@media (max-width: 800px) { .editor { grid-template-columns: 1fr } .elist { max-height: 50vh } }
