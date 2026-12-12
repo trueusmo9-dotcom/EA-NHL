@@ -40,6 +40,10 @@ export interface Player {
   position: Position;
   age: number;
   tend?: Tendencies;
+  /** Current hot or cold streak (in season only). */
+  form?: { kind: "hot" | "cold"; v: number; left: number; why?: string };
+  /** Linemates last game, to notice when his line is broken up. */
+  formMates?: string;
   /** Replacement player called up to cover injuries. */
   callup?: boolean;
   /** True ceiling (hidden); scouts only see an estimate. */

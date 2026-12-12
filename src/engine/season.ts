@@ -2,6 +2,7 @@
 // standings and stat totals. Pure data in / data out, so a Season is plain JSON
 // that the web app can save and the CLI can drive.
 
+import { updateForm } from "./form.js";
 import { applyTuning } from "./tuning.js";
 import { Rng } from "./rng.js";
 import { simulateGame } from "./gameSim.js";
@@ -479,6 +480,7 @@ function playGame(season: Season, id: string, day: number, homeId: string, awayI
   season.results[id] = stored;
   for (const line of updateGameRecords(season, stored)) addNews(season, line, "record");
   for (const [t, box] of [[home, r.home], [away, r.away]] as const) {
+    updateForm(t, t.tonight!, box, (pid) => !!season.injuries[pid], rng);
     for (const g of Object.values(box.goalies)) if (g.toi > 0) season.goalieLastDay[g.playerId] = day;
     rollInjuries(season, t, box, rng);
   }

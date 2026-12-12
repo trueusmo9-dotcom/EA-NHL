@@ -1,6 +1,6 @@
 // Stats tab (skaters, goalies, teams) and player profile pages.
 
-import { styleOf, STYLE_HELP, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL } from "../engine/index.js";
+import { formLabel, styleOf, STYLE_HELP, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL } from "../engine/index.js";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   bonusText, CLAUSE_LABEL, clauseText, dayDate, ratingKeys, ratingsOf, RATING_LABEL, scoutedRatingPot, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
@@ -277,6 +277,7 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
           <h2 style={{ marginBottom: 4 }}>{p.name}</h2>
           <p style={{ margin: 0 }}>
             {p.position}{p.skater ? <> · <span title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span></> : null} · Age {p.age} · {where}{minors ? " (minors)" : ""}
+            {p.form && <span className={`tag form ${p.form.kind}`} title={`${p.form.kind === "hot" ? "Playing above his ratings" : "Playing below his ratings"} (${p.form.v > 0 ? "+" : ""}${Math.round(p.form.v * 6)}%)${p.form.why ? ` since ${p.form.why}` : ""}. Streaks last a few games to a few weeks.`}>{formLabel(p.form)}{p.form.why ? ` · ${p.form.why}` : ""}</span>}
             {p.callup && <span className="tag">Call-up</span>}
             {inj && <span className="tag bad">INJ · {inj.kind} · {inj.daysLeft}d</span>}
           </p>

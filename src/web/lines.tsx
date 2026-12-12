@@ -180,6 +180,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
             {want && p.position !== want && <span className="tag">at {want}</span>}
             {injured(p.id) && <span className="tag bad">INJ</span>}
             {p.skater && <span className="tag style" title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span>}
+            {p.form && <span className={`tag form ${p.form.kind}`} title={p.form.why ? `Since ${p.form.why}` : undefined}>{p.form.kind === "hot" ? "HOT" : "COLD"}</span>}
           </span>
           {p.skater && <span className="pr">SHT {p.skater.shooting} · PAS {p.skater.passing} · DEF {p.skater.defense}{want === "C" ? ` · FO ${p.skater.faceoffs}` : ""}</span>}
           {p.goalie && <span className="pr">GTD {p.goalie.goaltending} · REB {p.goalie.rebound}</span>}

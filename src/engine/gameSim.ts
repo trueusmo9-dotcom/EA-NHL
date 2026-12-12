@@ -9,6 +9,7 @@
 // Penalties, power plays, score effects, pulled goalies, 3-on-3 OT and
 // shootouts are all modelled. Every number that matters is in tuning.ts.
 
+import { formMult } from "./form.js";
 import { lineupChemistry } from "./styles.js";
 import { tendOf, tmul } from "./tendencies.js";
 import type { Tendencies } from "./types.js";
@@ -279,7 +280,7 @@ export class GameSim {
         if (c && c.mult !== 1 && c.mates.every((m) => ts.onIce.includes(m))) ts.chemNow.set(x, c.mult);
       }
     }
-    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * (ts.chemNow!.get(id) ?? 1);
+    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * (ts.chemNow!.get(id) ?? 1) * formMult(ts.players.get(id)!);
   }
 
   private updateDeployment(ts: TeamState, opp: TeamState, dt: number, overtime: boolean) {
@@ -484,7 +485,7 @@ export class GameSim {
         * (isRebound ? T.reboundQuality : 1);
       xg *= def.fc.rushAgainst; // aggressive forechecks give up more odd-man rushes
       xg = clamp(xg, 0.005, 0.6);
-      pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending) - T.goalieCoachEffect * def.goalieCoach), 0.005, 0.6);
+      pGoal = clamp(xg * Math.exp(-T.goalieWeight * rel(goalie.goalie!.goaltending * formMult(goalie)) - T.goalieCoachEffect * def.goalieCoach), 0.005, 0.6);
     }
     sl.ixg += xg;
     att.box.xg += xg;

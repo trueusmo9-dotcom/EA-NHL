@@ -21,3 +21,4 @@ export * from "./real.js";
 export * from "./leagues.js";
 export * from "./tendencies.js";
 export * from "./styles.js";
+export * from "./form.js";

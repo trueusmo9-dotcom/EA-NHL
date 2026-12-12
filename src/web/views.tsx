@@ -581,7 +581,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
   };
 
   const cols: Col<P>[] = [
-    { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <><PLink id={p.id} name={p.name} /> {status(p)}</> },
+    { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <><PLink id={p.id} name={p.name} /> {status(p)}{p.form && <span className={`tag form ${p.form.kind}`} title={p.form.why ? `Since ${p.form.why}` : undefined}>{p.form.kind === "hot" ? "HOT" : "COLD"}</span>}</> },
     { key: "pos", label: "Pos", l: true, get: (p) => p.position },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },

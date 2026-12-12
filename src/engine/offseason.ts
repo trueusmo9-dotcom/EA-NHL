@@ -2,6 +2,7 @@
 //   done (awards) → startOffseason → draft → re-signing → free agency → preseason (training camp) → new season
 // Every step works on the Season object in place, so the web app and CLI share it.
 
+import { clearForm } from "./form.js";
 import { applyTuning } from "./tuning.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
@@ -98,6 +99,7 @@ export function archiveSeason(s: Season): SeasonArchive {
  * Returns the archive so the store can save it.
  */
 export function startOffseason(s: Season): SeasonArchive {
+  clearForm(s.teams.flatMap((t) => [...t.players, ...(t.reserves ?? [])]));
   if (s.phase !== "done") throw new Error("The season isn't over yet");
   const rng = rngFor(s, 1);
   const archive = archiveSeason(s);
