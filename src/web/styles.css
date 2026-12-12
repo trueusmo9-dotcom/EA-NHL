@@ -338,3 +338,7 @@ ul.edits button { padding: 1px 8px; font-size: 12px; margin-left: 4px; }
 .tendgrid .slider { display: flex; flex-direction: column; gap: 2px; }
 .tendgrid .slider > span:first-child { display: flex; justify-content: space-between; }
 @media (max-width: 700px) { .tendgrid { grid-template-columns: 1fr; } }
+.tag.style { background: #e8eefb; color: #2a4a8a; }
+.chem { display: block; margin-top: 4px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; width: fit-content; }
+.chem.cGreat { background: #d4f0d9; color: #1d6b2e; } .chem.cGood { background: #e6f5e0; color: #3b7a2a; }
+.chem.cOkay { background: #eef0f3; color: #555; } .chem.cPoor { background: #fbe9dc; color: #9a4a12; } .chem.cBad { background: #f9d9d6; color: #9b1c12; }

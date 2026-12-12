@@ -7,7 +7,7 @@ import {
   RATING_LABEL, resetRatingPot, ensureRatingPot, whereCode, type ClauseKind, type Player, type Position,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
-import { draftEligible, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL, type Season, type Tendencies } from "../engine/index.js";
+import { draftEligible, styleOf, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL, type Season, type Tendencies } from "../engine/index.js";
 
 /** The next draft: this season's if it hasn't happened yet. */
 const draftYearOf = (s: Season) => (["regular", "playoffs", "done"].includes(s.phase) || (s.phase === "draft" && s.draft && s.draft.current === 0) ? s.year : s.year + 1);
@@ -145,7 +145,7 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
         <div className="card eform">
           <div className="bar" style={{ marginBottom: 8 }}>
             <h3 style={{ margin: 0, marginRight: "auto" }}><PLink id={p.id} name={p.name} /></h3>
-            <span>OVR <b>{preview!.ovr}</b> · POT <b>{preview!.pot}</b></span>
+            <span>{!p.goalie && <>Style <b>{styleOf({ ...p, position: d.position, skater: { ...p.skater!, ...d.ratings }, tend: d.tend } as Player)}</b> · </>}OVR <b>{preview!.ovr}</b> · POT <b>{preview!.pot}</b></span>
           </div>
           <div className="egrid">
             <label>Name <input value={d.name} onChange={(e) => set({ name: e.target.value })} /></label>

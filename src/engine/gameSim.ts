@@ -9,6 +9,7 @@
 // Penalties, power plays, score effects, pulled goalies, 3-on-3 OT and
 // shootouts are all modelled. Every number that matters is in tuning.ts.
 
+import { lineupChemistry } from "./styles.js";
 import { tendOf, tmul } from "./tendencies.js";
 import type { Tendencies } from "./types.js";
 import { Rng } from "./rng.js";
@@ -58,6 +59,8 @@ interface TeamState {
   matchLines: boolean;
   matchLine: number;
   home: boolean;
+  /** Line chemistry: each skater's linemates and rating multiplier while they're together. */
+  chem: Map<string, { mates: string[]; mult: number }>;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -112,6 +115,7 @@ export class GameSim {
         attempts: 0, xg: 0, hits: 0, blocks: 0, takeaways: 0, giveaways: 0, fow: 0, ppToi: 0, skaters, goalies,
       },
       energy: new Map(dressed.map((id) => [id, 100])),
+      chem: lineupChemistry(lu, (id) => players.get(id)),
       penalties: [],
       line: 0, pair: 0, fShift: 0, dShift: 0,
       lineTime: lu.forwardLines.map(() => 0),
@@ -264,7 +268,9 @@ export class GameSim {
   // ----------------------------------------------------------- deployment
 
   private effectiveness(ts: TeamState, id: string): number {
-    return T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100);
+    const c = ts.chem.get(id);
+    const chem = c && c.mates.every((m) => ts.onIce.includes(m)) ? c.mult : 1;
+    return (T.minEffectiveness + (1 - T.minEffectiveness) * (ts.energy.get(id)! / 100)) * chem;
   }
 
   private updateDeployment(ts: TeamState, opp: TeamState, dt: number, overtime: boolean) {

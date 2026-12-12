@@ -1,6 +1,7 @@
 // Line editor for the user's team: lines, pairs, goalies, PP/PK units and coaching settings.
 // Click a player then another slot (or bench player) to swap them; on desktop you can also drag.
 
+import { chemistryLabel, lineChemistry, pairChemistry, styleOf, STYLE_HELP } from "../engine/index.js";
 import { useEffect, useRef, useState } from "react";
 import {
   autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
@@ -178,6 +179,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
             <Rating v={overall(p)} /> {p.position}
             {want && p.position !== want && <span className="tag">at {want}</span>}
             {injured(p.id) && <span className="tag bad">INJ</span>}
+            {p.skater && <span className="tag style" title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span>}
           </span>
           {p.skater && <span className="pr">SHT {p.skater.shooting} · PAS {p.skater.passing} · DEF {p.skater.defense}{want === "C" ? ` · FO ${p.skater.faceoffs}` : ""}</span>}
           {p.goalie && <span className="pr">GTD {p.goalie.goaltending} · REB {p.goalie.rebound}</span>}
@@ -188,6 +190,15 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
 
   const avg = (ids: string[], f: (p: Player) => number) => Math.round(ids.reduce((s, id) => s + (P(id) ? f(P(id)!) : 0), 0) / ids.length);
   const lineStr = (ids: string[]) => avg(ids, overall);
+  const chemTag = (ids: string[], pair: boolean) => {
+    const ps = ids.map((id) => P(id)).filter((p): p is NonNullable<typeof p> => !!p && !!p.skater);
+    if (ps.length !== ids.length) return null;
+    const c = pair ? pairChemistry(ps) : lineChemistry(ps);
+    const lbl = chemistryLabel(c.score);
+    return <span className={`chem c${lbl}`} title={c.notes.length ? `Chemistry: ${c.notes.join("; ")}` : "No strong fit either way"}>
+      {lbl} chemistry {c.bonus > 0 ? `+${c.bonus}` : c.bonus < 0 ? c.bonus : "±0"}
+    </span>;
+  };
 
   const bench = team.players.filter((p) => !dressed.has(p.id) && p.id !== lu.startingGoalie && p.id !== lu.backupGoalie)
     .sort((a, b) => Number(injured(a.id)) - Number(injured(b.id)) || overall(b) - overall(a));
@@ -258,6 +269,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
         </p>
       </div>
 
+      <p className="note">Each player's style comes from his tendencies. Lines whose styles fit (a shooter with a playmaker, someone minding the defence; an attacking defenceman with a stay-at-home partner) get a ratings bonus while they're on the ice together; poor fits get a penalty. Hover a chemistry tag to see why.</p>
       <p className={`msg ${msg ? "" : "note"}`} role="status">{msg || (sel ? "Now click another player or slot to swap, or click again to cancel." : "Click a player, then another slot or a bench player to swap them. On a computer you can also drag.")}</p>
 
       <div className="lgrid">
@@ -265,7 +277,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
           <h3>Forwards</h3>
           {lu.forwardLines.map((line, i) => (
             <div key={i} className="lrow">
-              <span className="lh">Line {i + 1}<small>OVR {lineStr(line)} · {Math.round(100 * (({ "top-heavy": [36, 30, 21, 13], standard: [31, 28, 23, 18], balanced: [27, 26, 25, 22] })[settings.deployment][i]!) / 100)}% EV time</small></span>
+              <span className="lh">Line {i + 1}<small>OVR {lineStr(line)} · {Math.round(100 * (({ "top-heavy": [36, 30, 21, 13], standard: [31, 28, 23, 18], balanced: [27, 26, 25, 22] })[settings.deployment][i]!) / 100)}% EV time</small>{chemTag(line, false)}</span>
               {F_POS.map((pos, j) => card(`f${i}-${j}`, pos))}
             </div>
           ))}
@@ -274,7 +286,7 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
           <h3>Defence</h3>
           {lu.defencePairs.map((pair, i) => (
             <div key={i} className="lrow two">
-              <span className="lh">Pair {i + 1}<small>OVR {lineStr(pair)}</small></span>
+              <span className="lh">Pair {i + 1}<small>OVR {lineStr(pair)}</small>{chemTag(pair, true)}</span>
               {card(`d${i}-0`, "D")}{card(`d${i}-1`, "D")}
             </div>
           ))}

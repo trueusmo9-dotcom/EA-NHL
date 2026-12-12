@@ -1,6 +1,6 @@
 // Stats tab (skaters, goalies, teams) and player profile pages.
 
-import { tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL } from "../engine/index.js";
+import { styleOf, STYLE_HELP, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL } from "../engine/index.js";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   bonusText, CLAUSE_LABEL, clauseText, dayDate, ratingKeys, ratingsOf, RATING_LABEL, scoutedRatingPot, gameLog, isUFA, maxBonuses, leagueCA60, waiverExempt, overall, valueMetrics, playerStats, scoutedPotential, teamTotals,
@@ -276,7 +276,7 @@ export function PlayerPage({ ctx, id }: { ctx: Ctx; id: string }) {
         <div>
           <h2 style={{ marginBottom: 4 }}>{p.name}</h2>
           <p style={{ margin: 0 }}>
-            {p.position} · Age {p.age} · {where}{minors ? " (minors)" : ""}
+            {p.position}{p.skater ? <> · <span title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span></> : null} · Age {p.age} · {where}{minors ? " (minors)" : ""}
             {p.callup && <span className="tag">Call-up</span>}
             {inj && <span className="tag bad">INJ · {inj.kind} · {inj.daysLeft}d</span>}
           </p>
