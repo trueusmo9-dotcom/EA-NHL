@@ -1,7 +1,7 @@
 // Line editor for the user's team: lines, pairs, goalies, PP/PK units and coaching settings.
 // Click a player then another slot (or bench player) to swap them; on desktop you can also drag.
 
-import { activateFromLtir, chemistryLabel, fitCount, ltirInfo, placeOnLtir, positionFit, fitLabel, lineChemistry, pairChemistry, PK_INFO, PP_INFO, specialTeamsMods, styleOf, STYLE_HELP } from "../engine/index.js";
+import { activateFromLtir, chemistryLabel, fitCount, ltirInfo, placeOnLtir, secondaryPos, slotFit, fitLabel, lineChemistry, pairChemistry, PK_INFO, PP_INFO, specialTeamsMods, styleOf, STYLE_HELP } from "../engine/index.js";
 import { useEffect, useRef, useState } from "react";
 import {
   autoLineup, DEFAULT_SETTINGS, repairLineup, offenceRating, defenceRating, overall,
@@ -181,7 +181,9 @@ export function Lines({ ctx, commit, team: teamProp }: { ctx: Ctx; commit: () =>
           <span className="pn">{p.name}</span>
           <span className="pm">
             <Rating v={overall(p)} /> {p.position}
-            {want && p.position !== want && <span className="tag warnpos" title="Playing out of position lowers his effective ratings">at {want} {Math.round((positionFit(p.position, want) - 1) * 100)}%</span>}
+            {want && p.position !== want && (secondaryPos(p) === want
+              ? <span className="tag" title="His secondary position: only a small penalty">at {want} (2nd) {Math.round((slotFit(p, want) - 1) * 100)}%</span>
+              : <span className="tag warnpos" title="Playing out of position lowers his effective ratings">at {want} {Math.round((slotFit(p, want) - 1) * 100)}%</span>)}
             {injured(p.id) && <span className="tag bad">INJ</span>}
             {p.skater && <span className="tag style" title={STYLE_HELP[styleOf(p)]}>{styleOf(p)}</span>}
             {p.form && <span className={`tag form ${p.form.kind}`} title={p.form.why ? `Since ${p.form.why}` : undefined}>{p.form.kind === "hot" ? "HOT" : "COLD"}</span>}

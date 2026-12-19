@@ -1,6 +1,6 @@
 // Fictional league generator + automatic lineup builder.
 
-import { lineChemistry, pairChemistry } from "./styles.js";
+import { lineChemistry, pairChemistry, secondaryPos } from "./styles.js";
 import { resetRatingPot } from "./potentials.js";
 import { Rng } from "./rng.js";
 import { overall } from "./ratings.js";
@@ -109,7 +109,7 @@ const PREF: Record<"C" | "LW" | "RW" | "D", Position[]> = {
 const lineupCache = new Map<string, Lineup>();
 
 export function autoLineup(players: Player[], unavailable: ReadonlySet<string> = new Set()): Lineup {
-  const key = players.filter((p) => !unavailable.has(p.id)).map((p) => `${p.id}:${overall(p)}:${p.position}:${p.tend ? `${p.tend.shoot}.${p.tend.pass}.${p.tend.block}.${p.tend.defense}` : ""}`).join("|");
+  const key = players.filter((p) => !unavailable.has(p.id)).map((p) => `${p.id}:${overall(p)}:${p.position}${p.pos2 ?? ""}:${p.tend ? `${p.tend.shoot}.${p.tend.pass}.${p.tend.block}.${p.tend.defense}` : ""}`).join("|");
   const hit = lineupCache.get(key);
   if (hit) return JSON.parse(JSON.stringify(hit)) as Lineup;
   const lu = buildLineup(players, unavailable);
@@ -163,6 +163,14 @@ function buildLineup(players: Player[], unavailable: ReadonlySet<string>): Lineu
     fw[i]![1] = take(["C"]); fw[i]![0] = take(["LW"]); fw[i]![2] = take(["RW"]);
     if (i < 3) { dp[i]![0] = take(["D"]); dp[i]![1] = take(["D"]); }
   }
+  // pass 1b: empty slots go first to players who list that spot as their secondary position
+  const take2 = (slot: Position) => {
+    const p = healthy.find((x) => !used.has(x.id) && secondaryPos(x) === slot);
+    if (p) used.add(p.id);
+    return p?.id;
+  };
+  for (let i = 0; i < 4; i++) { fw[i]![1] ??= take2("C"); fw[i]![0] ??= take2("LW"); fw[i]![2] ??= take2("RW"); }
+  for (let i = 0; i < 3; i++) { dp[i]![0] ??= take2("D"); dp[i]![1] ??= take2("D"); }
   // pass 2: a team short at one forward position plays someone off his natural side
   for (let i = 0; i < 4; i++) {
     fw[i]![1] ??= take(PREF.C); fw[i]![0] ??= take(PREF.LW); fw[i]![2] ??= take(PREF.RW);

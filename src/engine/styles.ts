@@ -9,6 +9,8 @@
 
 import type { Lineup, Player } from "./types.js";
 import { tendOf } from "./tendencies.js";
+import { hash01 } from "./players.js";
+import type { Position } from "./types.js";
 
 export type Style =
   | "Sniper" | "Playmaker" | "Power forward" | "Two-way forward" | "Grinder" | "Balanced forward"
@@ -126,6 +128,29 @@ export function lineupChemistry(lu: Lineup, get: (id: string) => Player | undefi
     if (ps.length === 2) add(pair, pairChemistry(ps));
   }
   return out;
+}
+
+/** A player's secondary position ("" if none). Defaults: many forwards can play another
+ *  forward spot (wingers the other wing, good faceoff wingers centre, centres the wing); a few
+ *  defencemen can play wing and a very few forwards can drop back to defence. */
+export function secondaryPos(p: Player): Position | "" {
+  if (p.pos2 !== undefined) return p.pos2;
+  if (p.goalie || !p.skater) return (p.pos2 = "");
+  const h = hash01(`${p.id}:pos2`), h2 = hash01(`${p.id}:pos2b`);
+  const fo = p.skater.faceoffs;
+  let x: Position | "" = "";
+  if (p.position === "C") x = h < 0.5 ? (h2 < 0.5 ? "LW" : "RW") : "";
+  else if (p.position === "LW" || p.position === "RW") x = fo >= 48 && h < 0.3 ? "C" : h < 0.55 ? (p.position === "LW" ? "RW" : "LW") : h > 0.985 ? "D" : "";
+  else if (p.position === "D") x = h < 0.04 ? (h2 < 0.5 ? "LW" : "RW") : "";
+  return (p.pos2 = x);
+}
+
+/** Effective-rating multiplier for playing a slot ("LW" | "C" | "RW" | "D"): his own position
+ *  costs nothing, his secondary position very little, anything else more. */
+export function slotFit(p: Player, slot: string): number {
+  if (p.position === slot || p.goalie) return 1;
+  if (secondaryPos(p) === slot) return (p.position === "D") !== (slot === "D") ? 0.96 : 0.99;
+  return positionFit(p.position, slot);
 }
 
 /** Effective-rating multiplier for playing out of position (slot: "LW" | "C" | "RW" | "D"). */

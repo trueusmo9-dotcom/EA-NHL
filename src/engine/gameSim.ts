@@ -14,7 +14,7 @@ import { specialTeamsMods, type PKMods, type PPMods } from "./specialTeams.js";
 
 /** Defencemen's weight when assists are handed out (forwards 1). */
 const D_ASSIST = 0.62;
-import { lineupChemistry, positionFit } from "./styles.js";
+import { lineupChemistry, slotFit } from "./styles.js";
 import { tendOf, tmul } from "./tendencies.js";
 import type { Tendencies } from "./types.js";
 import { Rng } from "./rng.js";
@@ -130,8 +130,8 @@ export class GameSim {
       chem: lineupChemistry(lu, (id) => players.get(id)),
       st: specialTeamsMods(lu, (id) => players.get(id), team.settings?.pp, team.settings?.pk),
       posFit: new Map([
-        ...lu.forwardLines.flatMap((l) => l.map((id, j) => [id, positionFit(players.get(id)!.position, ["LW", "C", "RW"][j]!)] as [string, number])),
-        ...lu.defencePairs.flatMap((pr) => pr.map((id) => [id, positionFit(players.get(id)!.position, "D")] as [string, number])),
+        ...lu.forwardLines.flatMap((l) => l.map((id, j) => [id, slotFit(players.get(id)!, ["LW", "C", "RW"][j]!)] as [string, number])),
+        ...lu.defencePairs.flatMap((pr) => pr.map((id) => [id, slotFit(players.get(id)!, "D")] as [string, number])),
       ]),
       penalties: [],
       line: 0, pair: 0, fShift: 0, dShift: 0,

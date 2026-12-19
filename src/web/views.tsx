@@ -1,8 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
   dateToDay, dayDate, dayToDate, overall, playerStats, playoffSeeds, ROUND_NAMES,
-  type Series, type StandingRow, type StoredGame, type TeamBox,
-} from "../engine/index.js";
+  type Series, type StandingRow, type StoredGame, type TeamBox, secondaryPos } from "../engine/index.js";
 import type { Ctx } from "./App";
 import { seasonLabel } from "./App";
 import { recordWatch } from "./history";
@@ -582,7 +581,7 @@ export function Roster({ ctx }: { ctx: Ctx }) {
 
   const cols: Col<P>[] = [
     { key: "name", label: "Player", l: true, get: (p) => p.name, show: (p) => <><PLink id={p.id} name={p.name} /> {status(p)}{p.form && <span className={`tag form ${p.form.kind}`} title={p.form.why ? `Since ${p.form.why}` : undefined}>{p.form.kind === "hot" ? "HOT" : "COLD"}</span>}</> },
-    { key: "pos", label: "Pos", l: true, get: (p) => p.position },
+    { key: "pos", label: "Pos", l: true, get: (p) => p.position, show: (p) => <>{p.position}{secondaryPos(p) ? <span className="note">/{secondaryPos(p)}</span> : null}</> },
     { key: "age", label: "Age", get: (p) => p.age },
     { key: "ovr", label: "OVR", get: (p) => overall(p), show: (p) => <Rating v={overall(p)} /> },
     { key: "sht", label: "SHT", get: (p) => p.skater!.shooting, show: (p) => <Rating v={p.skater!.shooting} /> },

@@ -7,7 +7,7 @@ import {
   RATING_LABEL, resetRatingPot, ensureRatingPot, whereCode, type ClauseKind, type Player, type Position,
 } from "../engine/index.js";
 import type { Ctx } from "./App";
-import { draftEligible, styleOf, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL, type Season, type Tendencies } from "../engine/index.js";
+import { draftEligible, secondaryPos, styleOf, tendOf, TENDENCY_HELP, TENDENCY_KEYS, TENDENCY_LABEL, type Season, type Tendencies } from "../engine/index.js";
 
 /** The next draft: this season's if it hasn't happened yet. */
 const draftYearOf = (s: Season) => (["regular", "playoffs", "done"].includes(s.phase) || (s.phase === "draft" && s.draft && s.draft.current === 0) ? s.year : s.year + 1);
@@ -16,7 +16,7 @@ import { PLink, Rating } from "./views";
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(x)));
 
 interface Draft {
-  name: string; age: number; position: Position; fame: number;
+  name: string; age: number; position: Position; pos2: Position | ""; fame: number;
   ratings: Record<string, number>; pots: Record<string, number>; tend: Tendencies;
   hasContract: boolean; salary: number; years: number; elc: boolean; clause: ClauseKind | ""; keepBonuses: boolean;
   dest: string;
@@ -27,7 +27,7 @@ function toDraft(ctx: Ctx, id: string): Draft | null {
   if (!f) return null;
   const { p, where } = f;
   return {
-    name: p.name, age: p.age, position: p.position, fame: Math.round(p.fame ?? 0),
+    name: p.name, age: p.age, position: p.position, pos2: secondaryPos(p), fame: Math.round(p.fame ?? 0),
     ratings: { ...ratingsOf(p) }, pots: { ...ensureRatingPot(p) }, tend: { ...tendOf(p) },
     hasContract: !!p.contract, salary: p.contract?.salary ?? 1, years: p.contract?.years ?? 1, elc: !!p.contract?.elc,
     clause: p.contract?.clause?.kind ?? "", keepBonuses: true,
@@ -96,7 +96,7 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
     if (!d || !p) return;
     p.name = d.name.trim() || p.name;
     p.age = clamp(d.age, 16, 50);
-    if (!p.goalie && d.position !== "G") p.position = d.position;
+    if (!p.goalie && d.position !== "G") { p.position = d.position; p.pos2 = d.pos2 === d.position ? "" : d.pos2; }
     p.fame = clamp(d.fame, 0, 100);
     const r = ratingsOf(p);
     for (const k of ratingKeys(p)) r[k] = clamp(d.ratings[k]!, 1, 99);
@@ -153,6 +153,10 @@ function PlayerEditor({ ctx }: { ctx: Ctx }) {
             <label>Position <select value={d.position} disabled={!!p.goalie} onChange={(e) => set({ position: e.target.value as Position })}>
               {(p.goalie ? ["G"] : ["C", "LW", "RW", "D"]).map((x) => <option key={x}>{x}</option>)}
             </select></label>
+            {!p.goalie && <label title="Playing his secondary position costs only a little (1%, or 4% between forward and defence) instead of the full out-of-position penalty">Secondary <select value={d.pos2} onChange={(e) => set({ pos2: e.target.value as Position | "" })}>
+              <option value="">None</option>
+              {(["C", "LW", "RW", "D"] as Position[]).filter((x) => x !== d.position).map((x) => <option key={x}>{x}</option>)}
+            </select></label>}
             <label>Fame <input type="number" min={0} max={100} value={d.fame} onChange={(e) => set({ fame: Number(e.target.value) })} /></label>
             <label className="wide">Plays for <select value={d.dest} disabled={d.dest === "draft"} onChange={(e) => set({ dest: e.target.value })}>
               {d.dest === "draft" && <option value="draft">Draft class</option>}

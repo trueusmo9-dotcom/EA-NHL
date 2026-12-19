@@ -38,6 +38,8 @@ export interface Player {
   id: string;
   name: string;
   position: Position;
+  /** Secondary position ("" = none). Set from a default the first time it's needed. */
+  pos2?: Position | "";
   age: number;
   tend?: Tendencies;
   /** Current hot or cold streak (in season only). */

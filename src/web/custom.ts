@@ -7,13 +7,13 @@
 
 import {
   afterEdit, DEFAULT_LEAGUE_SETTINGS, editContract, editMove, ensureRatingPot, locate, newRealSeason, ratingKeys, ratingsOf,
-  syncPotential, tendOf, TENDENCY_KEYS, whereCode, type ClauseKind, type Tendencies, type LeagueSettings, type Player, type Position, type Season,
+  secondaryPos, syncPotential, tendOf, TENDENCY_KEYS, whereCode, type ClauseKind, type Tendencies, type LeagueSettings, type Player, type Position, type Season,
 } from "../engine/index.js";
 import type { loadRealData } from "./realData";
 import { getCustom, setCustom } from "./store";
 
 export interface PlayerEdit {
-  name: string; age: number; position: Position; fame: number;
+  name: string; age: number; position: Position; pos2?: Position | ""; fame: number;
   ratings: Record<string, number>; pots: Record<string, number>; tend?: Tendencies;
   contract: { salary: number; years: number; elc: boolean; clause: ClauseKind | null } | null;
   dest: string;
@@ -22,7 +22,7 @@ export interface StoredEdit extends PlayerEdit { base: PlayerEdit; at: number }
 export interface CustomDb { year?: number; players: Record<string, StoredEdit>; teams: Record<string, { name: string; abbrev: string }> }
 /** What a save last received for a player (kept in the save). */
 interface Applied { at: number; core: PlayerEdit; base: PlayerEdit }
-const core = (e: PlayerEdit): PlayerEdit => ({ name: e.name, age: e.age, position: e.position, fame: e.fame, ratings: e.ratings, pots: e.pots, ...(e.tend ? { tend: e.tend } : {}), contract: e.contract, dest: e.dest });
+const core = (e: PlayerEdit): PlayerEdit => ({ name: e.name, age: e.age, position: e.position, ...(e.pos2 !== undefined ? { pos2: e.pos2 } : {}), fame: e.fame, ratings: e.ratings, pots: e.pots, ...(e.tend ? { tend: e.tend } : {}), contract: e.contract, dest: e.dest });
 const same = (a: PlayerEdit, b: PlayerEdit) => JSON.stringify(core(a)) === JSON.stringify(core(b));
 type RealData = Awaited<ReturnType<typeof loadRealData>>;
 
@@ -44,7 +44,7 @@ function everyone(s: Season): Player[] {
 function stateOf(s: Season, p: Player): PlayerEdit {
   const c = p.contract;
   return {
-    name: p.name, age: p.age, position: p.position, fame: Math.round(p.fame ?? 0),
+    name: p.name, age: p.age, position: p.position, pos2: secondaryPos(p), fame: Math.round(p.fame ?? 0),
     ratings: { ...ratingsOf(p) }, pots: { ...ensureRatingPot(p) }, ...(p.skater ? { tend: { ...tendOf(p) } } : {}),
     contract: c ? { salary: c.salary, years: c.years, elc: !!c.elc, clause: c.clause?.kind ?? null } : null,
     dest: whereCode(locate(s, p.id)!.where),
@@ -76,6 +76,7 @@ export function applyDb(s: Season, db: CustomDb) {
     const p = f.p, now = stateOf(s, p);
     p.name = e.name; p.age = e.age; p.fame = e.fame;
     if (!p.goalie && e.position !== "G") p.position = e.position;
+    if (!p.goalie && e.pos2 !== undefined) p.pos2 = e.pos2;
     const r = ratingsOf(p);
     for (const k of ratingKeys(p)) if (e.ratings[k] !== undefined) r[k] = e.ratings[k]!;
     p.ratingPot = Object.fromEntries(ratingKeys(p).map((k) => [k, Math.max(r[k]!, e.pots[k] ?? r[k]!)]));
@@ -117,6 +118,7 @@ export function syncSave(s: Season, db: CustomDb): number {
       const p = f.p, now = stateOf(s, p);
       if (now.name === from.name) p.name = to.name;
       if (!p.goalie && to.position !== "G" && now.position === from.position) p.position = to.position;
+      if (!p.goalie && to.pos2 !== undefined && now.pos2 === from.pos2) p.pos2 = to.pos2;
       p.age += to.age - from.age;
       const r = ratingsOf(p), caps = ensureRatingPot(p);
       for (const k of ratingKeys(p)) {
