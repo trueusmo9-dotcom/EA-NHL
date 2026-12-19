@@ -34,21 +34,27 @@ export function Menu({ onPlay }: { onPlay: (s: Season) => void }) {
     onPlay(s);
   };
 
+  const latest = saves?.[0];
   return (
-    <>
-      <header className="top">
-        <div className="in">
-          <div className="brand">EA-NHL<small>Main menu</small></div>
-          <div className="sim">
-            {saves?.[0] && <button onClick={() => load(saves[0]!.id)}>Continue: {saves[0].name}</button>}
-          </div>
-          <nav>
-            {([["saves", "Saves"], ["new", "New league"], ["db", "Player database"], ["defaults", "Default settings"]] as [Tab, string][]).map(([id, label]) => (
-              <a key={id} href="#" className={tab === id ? "on" : ""} onClick={(e) => { e.preventDefault(); setTab(id); setMsg(""); }}>{label}</a>
-            ))}
-          </nav>
-        </div>
-      </header>
+    <div className="shell">
+      <aside className="side open-always">
+        <div className="sidehead"><span className="brand"><span>EA-NHL</span><small>Hockey manager</small></span></div>
+        {latest && (
+          <section className="gameclock">
+            <div className="season">Last played</div>
+            <div className="cdate">{latest.teamName}</div>
+            <div className="csub">{latest.name} · {latest.status}</div>
+            <div className="simbtns"><button className="go" onClick={() => load(latest.id)}>Continue</button></div>
+          </section>
+        )}
+        <nav className="sidenav" aria-label="Main menu">
+          {([["saves", "Saved leagues"], ["new", "New league"], ["db", "Player database"], ["defaults", "Default settings"]] as [Tab, string][]).map(([id, label]) => (
+            <div key={id} className={`grp ${tab === id ? "on" : ""}`}>
+              <a href="#" className={`gh ${tab === id ? "cur" : ""}`} aria-current={tab === id ? "page" : undefined} onClick={(e) => { e.preventDefault(); setTab(id); setMsg(""); }}>{label}</a>
+            </div>
+          ))}
+        </nav>
+      </aside>
       <main>
         {msg && <p className="msg" role="status">{msg}</p>}
         {tab === "saves" && <Saves saves={saves} onLoad={load} onChange={refresh} onNew={() => setTab("new")} />}
@@ -56,7 +62,7 @@ export function Menu({ onPlay }: { onPlay: (s: Season) => void }) {
         {tab === "db" && <Database />}
         {tab === "defaults" && <Defaults />}
       </main>
-    </>
+    </div>
   );
 }
 

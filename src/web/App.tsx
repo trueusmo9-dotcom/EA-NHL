@@ -128,6 +128,7 @@ function Game({ season, onMenu }: { season: Season; onMenu: () => void }) {
 
   const phase = season.phase;
   const user = teams.get(season.userTeamId)!;
+  const [navOpen, setNavOpen] = useState(false);
   const roundNo = season.playoffs.length;
   const d = season.draft;
   const userOnClock = phase === "draft" && d && d.current < d.order.length && d.order[d.current]!.teamId === season.userTeamId;
@@ -190,29 +191,50 @@ function Game({ season, onMenu }: { season: Season; onMenu: () => void }) {
     leagues: <LeaguesHome ctx={ctx} />, prospects: <Prospects ctx={ctx} />, affiliate: <Affiliate ctx={ctx} commit={commit} />,
   } as Record<string, JSX.Element>)[route] ?? <Home ctx={ctx} />;
 
+  // season track: where we are, with the trade deadline and the playoffs marked
+  const total = season.dayCount || 1;
+  const deadline = season.tradeDeadlineDay ?? 157;
+  const progress = phase === "regular" ? season.currentDay / total : 1;
+  const [clockDate, clockSub] = phase === "regular"
+    ? [dayDate(season, season.currentDay), `Day ${season.currentDay + 1} of ${season.dayCount}${season.currentDay < deadline ? ` · deadline in ${deadline - season.currentDay} days` : " · past the deadline"}`]
+    : [status.split(" · ")[0]!, status.split(" · ").slice(1).join(" · ") || seasonLabel(season.year)];
+
   return (
-    <>
-      <header className="top">
-        <div className="in">
-          <div className="brand">EA-NHL<small>{seasonLabel(season.year)} · {user.name}</small></div>
-          <div className="sim">
-            <span className="day">{status}</span>
-            {actions}
-            <button className="ghost" disabled={busy} onClick={async () => { await saveSeason(season); onMenu(); }}>Main menu</button>
-          </div>
-          <nav>
-            {NAV.map(([id, label, r]) => (
-              <a key={id} href={`#${r[0]}`} className={group === id ? "on" : ""}>{label}</a>
-            ))}
-          </nav>
+    <div className="shell">
+      <a className="skip" href="#content">Skip to content</a>
+      <aside className={`side ${navOpen ? "open" : ""}`}>
+        <div className="sidehead">
+          <a className="brand" href="#home"><span>EA-NHL</span><small>{user.name}</small></a>
+          <button className="navtoggle" aria-expanded={navOpen} aria-controls="sidenav" onClick={() => setNavOpen(!navOpen)}>{navOpen ? "Close" : "Menu"}</button>
         </div>
-      </header>
-      {subs.length > 1 && (
-        <div className="subnav"><div className="in">
-          {subs.map((r) => <a key={r} href={`#${r}`} className={route === r ? "on" : ""}>{SUB[r]}</a>)}
-        </div></div>
-      )}
-      <main>
+        <section className="gameclock" aria-label="Season and sim controls">
+          <div className="season">{seasonLabel(season.year)} season</div>
+          <div className="cdate">{clockDate}</div>
+          <div className="csub">{clockSub}</div>
+          {phase === "regular" && (
+            <div className="track" role="img" aria-label={`${Math.round(progress * 100)}% of the regular season played`}>
+              <span className="fill" style={{ width: `${progress * 100}%` }} />
+              <i className="mark" style={{ left: `${(deadline / total) * 100}%` }} title="Trade deadline" />
+            </div>
+          )}
+          {phase === "regular" && <div className="tracklbl"><span>Opening night</span><span>Playoffs</span></div>}
+          <div className="simbtns">{actions}</div>
+        </section>
+        <nav id="sidenav" className="sidenav" aria-label="Sections">
+          {NAV.map(([id, label, r]) => (
+            <div key={id} className={`grp ${group === id ? "on" : ""}`}>
+              <a href={`#${r[0]}`} className={`gh ${group === id && (r.length === 1 || route === r[0]) ? "cur" : ""}`} aria-current={group === id && route === r[0] ? "page" : undefined} onClick={() => setNavOpen(false)}>{label}</a>
+              {r.length > 1 && group === id && (
+                <div className="subs">
+                  {r.map((x) => <a key={x} href={`#${x}`} className={route === x ? "cur" : ""} aria-current={route === x ? "page" : undefined} onClick={() => setNavOpen(false)}>{SUB[x]}</a>)}
+                </div>
+              )}
+            </div>
+          ))}
+        </nav>
+        <button className="tomenu" disabled={busy} onClick={async () => { await saveSeason(season); onMenu(); }}>Save and exit to main menu</button>
+      </aside>
+      <main id="content">
         {saveFailed && <div className="banner">This browser isn't saving the league, so it will reset if you reload the page.</div>}
         {err && <div className="banner">{err} <a href="#contracts" style={{ color: "#fff" }}>Go to Contracts</a></div>}
         {view}
@@ -220,7 +242,7 @@ function Game({ season, onMenu }: { season: Season; onMenu: () => void }) {
           Saved in this browser{used !== null ? ` · ${(used / 1048576).toFixed(1)} MB used` : ""} · {season.history.length} past season{season.history.length === 1 ? "" : "s"} · box scores kept for 5 seasons (record games forever)
         </p>
       </main>
-    </>
+    </div>
   );
 }
 

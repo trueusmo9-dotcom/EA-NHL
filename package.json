@@ -2,7 +2,7 @@
   "name": "ea-nhl",
   "version": "0.1.0",
   "private": true,
-  "description": "Hockey management sim (web app) \u2014 ratings-based game engine",
+  "description": "Hockey management sim (web app) — ratings-based game engine",
   "type": "module",
   "scripts": {
     "sim:game": "tsx src/cli/simGame.ts",
@@ -27,6 +27,8 @@
     "vite-plugin-singlefile": "^2.0.3"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/big-shoulders-display": "^5.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   }
